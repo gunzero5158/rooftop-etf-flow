@@ -3,11 +3,92 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>天台ETF资金流 | Rooftop ETF Flow</title>
+  <title>天台ETF资金流 (Rooftop ETF Flow) — A股与美股ETF真实份额申赎 · 行业题材实时资金流向看板</title>
+  <meta name="description" content="天台ETF资金流（Rooftop ETF Flow）结合上交所、深交所与ETFdb一级市场官方份额净申赎数据，及A股90大行业/350+概念题材与美股热门板块盘中实时资金流，追踪沪深300/上证50/中证A500/标普500等核心ETF资金偏好、加权点位锚与四象限板块轮动。" />
+  <meta name="keywords" content="ETF资金流,A股ETF份额变动,美股ETF净申赎,沪深300ETF资金流,中证A500ETF,行业资金流向,概念板块资金流,盘中实时资金流,天台ETF资金流,Rooftop ETF Flow" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="theme-color" content="#0b1018" />
+  <link rel="canonical" href="https://flow.rooftopquant.com/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="天台ETF资金流 | Rooftop ETF Flow" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:url" content="https://flow.rooftopquant.com/" />
+  <meta property="og:title" content="天台ETF资金流 — A股与美股ETF官方份额净申赎及盘中实时资金流看板" />
+  <meta property="og:description" content="追踪上交所/深交所/ETFdb一级市场真实申赎资金流、宽基簇加权点位锚、大小盘风格剪刀差与行业题材四象限轮动。" />
+  <meta property="og:image" content="https://flow.rooftopquant.com/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="天台ETF资金流（Rooftop ETF Flow）A股与美股ETF资金流向看板预览" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="天台ETF资金流 | Rooftop ETF Flow" />
+  <meta name="twitter:description" content="A股与美股ETF真实份额净申赎 + 行业题材盘中实时资金流向监控看板。" />
+  <meta name="twitter:image" content="https://flow.rooftopquant.com/og-card.png" />
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111822'/%3E%3Cpath d='M7 7v18h18M22.7 12l-5.1 5.2-2.8-2.7L11 18.3' fill='none' stroke='%232dd4bf' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "天台ETF资金流 (Rooftop ETF Flow)",
+        "alternateName": "Rooftop ETF Flow",
+        "url": "https://flow.rooftopquant.com/",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Web",
+        "inLanguage": "zh-CN",
+        "isAccessibleForFree": true,
+        "description": "结合盘后交易所官方ETF份额净申赎与盘中行业/题材实时资金流向，监控A股与美股市场资金偏好、宽基指数簇配置及四象限板块轮动。",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Rooftop Quant",
+          "url": "https://flow.rooftopquant.com/"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "盘后 ETF 官方份额净流入是如何计算的？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "A股采用上交所与深交所每日披露的官方基金份额变动（当期份额减上期份额）乘以当日单位净值测算真实一级市场净申赎金额（亿元）；美股采用 ETFdb 一级市场 Creation/Redemption 净申赎额（百万美元），有效避开二级市场大单统计的做市对倒失真。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "盘后官方份额流向和盘中实时资金流向有什么区别？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "盘后官方份额流向反映一级市场机构与申赎资金的真实净流入/净流出，适合判断1D/5D/20D/60D中长期资金偏好与大盘点位锚；盘中实时资金流向覆盖A股90大行业与350+概念题材主力资金及场内ETF主动买卖差额（美股覆盖20大行业与20大题材MFM日内资金流模型），用于捕捉日内板块脉冲轮动。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "当前监控哪些 A 股与美股核心 ETF 及宽基指数簇？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "A股涵盖沪深300簇、上证50簇、中证500/1000簇、中证A500簇、双创成长簇及半导体、人工智能、券商、红利、医药、黄金等行业主题ETF；美股涵盖SPY/VOO/IVV标普500簇、QQQ/QQQM纳指100簇、IWM/DIA中小盘道指、TLT/GLD宏观锚及SPDR 11大行业与半导体/软件/核电等热门主题ETF。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "数据多久更新一次？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "盘后官方份额数据在每个交易日（周一至周六）北京时间 08:45、09:15、17:30、21:00 自动增量同步，覆盖美股隔夜结算及沪深交易所披露时间差；盘中实时资金流支持30秒自动刷新与边缘缓存。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=0.9.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.0.0" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -30,7 +111,7 @@
           <path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3" />
         </svg>
         <div class="flex items-baseline gap-2">
-          <span class="text-[16px] font-bold tracking-tight text-white">天台ETF资金流</span>
+          <h1 class="text-[16px] font-bold tracking-tight text-white m-0">天台ETF资金流</h1>
           <span class="hidden md:inline text-xs font-medium text-[#2dd4bf]">Rooftop ETF Flow</span>
         </div>
       </div>
@@ -519,6 +600,38 @@
       </section>
     </div>
 
+    <!-- Collapsible SEO FAQ & Methodology Guide -->
+    <details class="card-panel px-4 py-3 border-[#263244]/80 bg-[#0d141d]/90">
+      <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#d8e1ea]">
+        <span class="flex items-center gap-2">
+          <span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">口径百科 &amp; FAQ</span>
+          <span>ETF 资金流向核心口径与常见问题说明</span>
+        </span>
+        <span class="text-[11px] font-normal text-[#8b98aa]">点击展开查看计算原理与覆盖清单</span>
+      </summary>
+      <div class="mt-3 pt-3 border-t border-[#263244]/70 grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-[#9aa7b8] leading-relaxed">
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">1. 盘后 ETF 官方份额净流入如何计算？</h2>
+          <p>A 股直接采集上交所与深交所每日披露的官方基金份额，按“当日份额变更 × 单位净值”测算真实一级市场净申赎（亿元）；美股采用 ETFdb 披露的一级市场 Creation/Redemption 净申赎额（百万美元），避免二级市场大单对倒导致的失真。</p>
+        </div>
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">2. 盘后份额流向与盘中实时流向有何区别？</h2>
+          <p>盘后官方份额适合复盘 1D/5D/20D/60D 中长期机构配置偏好与核心宽基买入点位锚；盘中实时流覆盖 A 股 90 大行业、350+ 概念题材及美股 20 大行业/题材日内资金流（MFM），用于实时捕捉盘中热点共振与轮动。</p>
+        </div>
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">3. 覆盖哪些核心宽基簇与行业题材标的？</h2>
+          <p>A 股覆盖沪深300簇、上证50簇、中证500/1000簇、中证A500簇、双创成长簇及半导体、AI、券商、红利、医药、黄金等主题 ETF；美股覆盖 SPY/VOO/IVV、QQQ/QQQM、IWM/DIA、TLT/GLD 与 SPDR 行业及 SMH/IGV/URA 等热门主题。</p>
+        </div>
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">4. 数据更新频率与直达链接参数说明</h2>
+          <p>盘后份额于交易日北京时间 08:45、09:15、17:30、21:00 自动增量同步，覆盖美股隔夜与深交所披露时间差；盘中实时流支持 30 秒刷新。支持 URL 参数直达，例如 <code class="text-[#cbd5e1]">?market=US&amp;period=20d</code> 或 <code class="text-[#cbd5e1]">?view=realtime&amp;market=CN</code>。</p>
+        </div>
+      </div>
+      <noscript>
+        <p class="mt-2 text-xs text-[#cbd5e1]">提示：天台ETF资金流看板需要启用 JavaScript 以渲染 ECharts 图表与交互筛选；静态分析报告可通过 <a class="text-[#2dd4bf] underline" href="/api/v1/etf-flow/report/download">Markdown 复盘报告接口</a> 获取。</p>
+      </noscript>
+    </details>
+
     <!-- Global Disclaimer & Methodology Notice -->
     <section class="card-panel px-4 py-3.5 border-[#263244]/80 bg-[#0d141d]/90">
       <div class="flex flex-wrap items-center gap-2 mb-1.5">
@@ -547,7 +660,7 @@
   </main>
 
   <footer class="zq-footer py-3.5 text-center text-xs">
-    Rooftop ETF Flow（天台ETF资金流）v0.9.0 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新
+    Rooftop ETF Flow（天台ETF资金流）v1.0.0 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新
   </footer>
 
   <!-- Toast Notification -->
@@ -643,6 +756,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=0.9.0"></script>
+  <script src="/static/app.js?v=1.0.0"></script>
 </body>
 </html>

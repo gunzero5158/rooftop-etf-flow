@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "0.9.0";
+const APP_VERSION = "1.0.0";
 const CACHE_TTL_SECONDS = 30.0;
 const EDGE_MEM_CACHE = new Map();
 const UNIVERSE_MEM_TTL_SECONDS = 300.0;
@@ -1226,16 +1226,106 @@ async function serveStaticAsset(assetPath, request, env) {
 
   const headers = new Headers(resp ? resp.headers : undefined);
   headers.set("Content-Type", contentType);
+  if (url.hostname.endsWith(".workers.dev")) {
+    headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
   if (assetPath === "/index.html") {
     headers.set("Cache-Control", "no-cache, must-revalidate");
   }
   return new Response(resp ? resp.body : bodyText, { status: 200, headers });
 }
 
+async function serveBinaryAsset(assetPath, contentType, request, env) {
+  const url = new URL(request.url);
+  let resp = null;
+  if (env.ASSETS) {
+    try {
+      const candidate = await env.ASSETS.fetch(new Request(new URL(assetPath, url), request));
+      if (candidate.ok) resp = candidate;
+    } catch {
+      resp = null;
+    }
+  }
+  let binBuf = null;
+  if (!resp && env.ETF_KV) {
+    binBuf = await env.ETF_KV.get(`asset_bin:${assetPath}`, "arrayBuffer");
+  }
+  if (!resp && !binBuf) {
+    return new Response("Not Found", { status: 404 });
+  }
+  const headers = new Headers(resp ? resp.headers : undefined);
+  headers.set("Content-Type", contentType);
+  headers.set("Cache-Control", "public, max-age=604800");
+  if (url.hostname.endsWith(".workers.dev")) {
+    headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
+  return new Response(resp ? resp.body : binBuf, { status: 200, headers });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname, searchParams } = url;
+
+    if (request.method === "GET" && pathname === "/robots.txt") {
+      if (url.hostname.endsWith(".workers.dev")) {
+        return new Response("User-agent: *\nDisallow: /\n", {
+          status: 200,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+        });
+      }
+      const robotsTxt = [
+        "User-agent: *",
+        "Allow: /",
+        "Allow: /static/",
+        "Allow: /og-card.png",
+        "Disallow: /api/",
+        "",
+        "Sitemap: https://flow.rooftopquant.com/sitemap.xml",
+        "",
+      ].join("\n");
+      return new Response(robotsTxt, {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" },
+      });
+    }
+
+    if (request.method === "GET" && pathname === "/sitemap.xml") {
+      let lastmod = getZonedNowParts("Asia/Shanghai").todayLocal;
+      if (env.ETF_KV) {
+        try {
+          const st = await env.ETF_KV.get("sync_status", "json");
+          const d = st?.CN?.latest_flow_date || st?.US?.latest_flow_date || "";
+          if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+            lastmod = d;
+          }
+        } catch {
+          // Fallback to todayLocal
+        }
+      }
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://flow.rooftopquant.com/</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
+`;
+      const headers = {
+        "Content-Type": "application/xml; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+      };
+      if (url.hostname.endsWith(".workers.dev")) {
+        headers["X-Robots-Tag"] = "noindex, nofollow";
+      }
+      return new Response(xml, { status: 200, headers });
+    }
+
+    if (request.method === "GET" && pathname === "/og-card.png") {
+      return serveBinaryAsset("/og-card.png", "image/png", request, env);
+    }
 
     if (request.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
       return serveStaticAsset("/index.html", request, env);

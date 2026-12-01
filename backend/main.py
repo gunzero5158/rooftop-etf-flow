@@ -332,6 +332,50 @@ def api_download_report() -> PlainTextResponse:
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
+    @app.get("/robots.txt", response_class=PlainTextResponse)
+    def serve_robots() -> PlainTextResponse:
+        """Serve robots.txt for search engine crawlers."""
+        content = (
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Allow: /static/\n"
+            "Allow: /og-card.png\n"
+            "Disallow: /api/\n\n"
+            "Sitemap: https://flow.rooftopquant.com/sitemap.xml\n"
+        )
+        return PlainTextResponse(content=content, media_type="text/plain; charset=utf-8")
+
+    @app.get("/sitemap.xml")
+    def serve_sitemap() -> PlainTextResponse:
+        """Serve XML sitemap with latest sync date."""
+        cn_sync = get_latest_sync("CN") or {}
+        us_sync = get_latest_sync("US") or {}
+        lastmod = (
+            cn_sync.get("latest_flow_date")
+            or us_sync.get("latest_flow_date")
+            or dt.datetime.now(TZ_CN).strftime("%Y-%m-%d")
+        )
+        xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            "  <url>\n"
+            "    <loc>https://flow.rooftopquant.com/</loc>\n"
+            f"    <lastmod>{lastmod}</lastmod>\n"
+            "    <changefreq>daily</changefreq>\n"
+            "    <priority>1.0</priority>\n"
+            "  </url>\n"
+            "</urlset>\n"
+        )
+        return PlainTextResponse(content=xml, media_type="application/xml; charset=utf-8")
+
+    @app.get("/og-card.png")
+    def serve_og_card() -> FileResponse:
+        """Serve Open Graph social share image."""
+        og_path = FRONTEND_DIR / "og-card.png"
+        if not og_path.exists():
+            raise HTTPException(status_code=404, detail="og-card.png not found")
+        return FileResponse(str(og_path), media_type="image/png")
+
     @app.get("/")
     def serve_index() -> FileResponse:
         """Serve the Rooftop ETF Flow dashboard SPA."""

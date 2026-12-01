@@ -1958,9 +1958,36 @@
     }
   }
 
+  function applyInitialUrlParams() {
+    const params = new URLSearchParams(window.location.search);
+    const qMarket = (params.get("market") || "").toUpperCase();
+    if (qMarket === "CN" || qMarket === "US") {
+      state.market = qMarket;
+      document.querySelectorAll(".market-switch-group .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.market === qMarket);
+      });
+    }
+    const qPeriod = (params.get("period") || "").toLowerCase();
+    if (["1d", "5d", "20d", "60d"].includes(qPeriod)) {
+      state.period = qPeriod;
+      document.querySelectorAll("#period-switch .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.period === qPeriod);
+      });
+    }
+    const qView = (params.get("view") || "").toLowerCase();
+    if (qView === "realtime") {
+      switchViewMode("realtime");
+      return true;
+    }
+    return false;
+  }
+
   wireEvents();
   loadHealthInfo();
-  loadDashboard();
-  preloadRealtimeBadge();
+  const openedRealtime = applyInitialUrlParams();
+  if (!openedRealtime) {
+    loadDashboard();
+    preloadRealtimeBadge();
+  }
   checkSyncStatusAndRefresh();
 })();
