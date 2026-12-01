@@ -75,7 +75,7 @@ jobs:
           ROOFTOP_ADMIN_TOKEN: ${{ secrets.ROOFTOP_ADMIN_TOKEN }}
         run: |
           python export_cf_snapshot.py --include-assets \
-            --seed-url "https://rooftop-etf-flow.rooftop-tools.workers.dev" \
+            --seed-url "https://flow.rooftopquant.com" \
             --admin-token "$ROOFTOP_ADMIN_TOKEN"
 
       - name: Export local snapshot only (dry run when no upload secret configured)

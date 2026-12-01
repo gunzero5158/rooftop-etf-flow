@@ -6,9 +6,10 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "0.8.2";
+const APP_VERSION = "0.8.3";
 const CACHE_TTL_SECONDS = 30.0;
 const EDGE_MEM_CACHE = new Map();
+const UNIVERSE_MEM_TTL_SECONDS = 300.0;
 
 const HEADERS_BROWSER = {
   "User-Agent":
@@ -1025,18 +1026,37 @@ function buildRealtimeInsights(market, unit, indices, industries, concepts, etfs
   ];
 }
 
-async function handleRealtime(market, force, env, ctx) {
+async function getCachedUniverse(env, nowSec) {
+  const mem = EDGE_MEM_CACHE.get("meta:universe");
+  if (mem && nowSec - mem.ts < UNIVERSE_MEM_TTL_SECONDS && mem.data) {
+    return mem.data;
+  }
+  const universe = (env.ETF_KV && (await env.ETF_KV.get("universe", "json"))) || {
+    CN: { indices: [], etfs: [] },
+    US: { indices: [], etfs: [] },
+  };
+  EDGE_MEM_CACHE.set("meta:universe", { ts: nowSec, data: universe });
+  return universe;
+}
+
+async function handleRealtime(market, force, env, ctx, origin) {
   const m = market === "US" ? "US" : "CN";
   const cooldownSec = Math.max(1, Number(env.ROOFTOP_RT_FORCE_COOLDOWN || 15));
   const nowSec = Date.now() / 1000;
   const kvKey = `rt:${m}`;
+  const cacheKeyUrl = origin ? `${origin}/__rt_cache/${m}` : null;
+  const edgeCache = typeof caches !== "undefined" ? caches.default : null;
 
   let cachedEntry = EDGE_MEM_CACHE.get(kvKey) || null;
-  if (!cachedEntry && env.ETF_KV) {
+  if (!cachedEntry && edgeCache && cacheKeyUrl) {
     try {
-      cachedEntry = await env.ETF_KV.get(kvKey, "json");
-      if (cachedEntry?.ts && cachedEntry?.payload) {
-        EDGE_MEM_CACHE.set(kvKey, cachedEntry);
+      const matched = await edgeCache.match(new Request(cacheKeyUrl, { method: "GET" }));
+      if (matched) {
+        const parsed = await matched.json();
+        if (parsed?.ts && parsed?.payload) {
+          cachedEntry = parsed;
+          EDGE_MEM_CACHE.set(kvKey, cachedEntry);
+        }
       }
     } catch {
       cachedEntry = null;
@@ -1065,10 +1085,7 @@ async function handleRealtime(market, force, env, ctx) {
     }
   }
 
-  const universe = (env.ETF_KV && (await env.ETF_KV.get("universe", "json"))) || {
-    CN: { indices: [], etfs: [] },
-    US: { indices: [], etfs: [] },
-  };
+  const universe = await getCachedUniverse(env, nowSec);
 
   let unit, currency, indices, industries, concepts, etfs, quoteTime, source;
   if (m === "CN") {
@@ -1157,10 +1174,17 @@ async function handleRealtime(market, force, env, ctx) {
     expectedEtfCount === 0 || etfs.length >= Math.max(1, Math.floor(expectedEtfCount * 0.7));
   if (isHealthySnapshot) {
     EDGE_MEM_CACHE.set(kvKey, entry);
-    if (env.ETF_KV) {
-      const putPromise = env.ETF_KV.put(kvKey, JSON.stringify(entry), {
-        expirationTtl: 300,
-      }).catch(() => {});
+    if (edgeCache && cacheKeyUrl) {
+      const cacheResp = new Response(JSON.stringify(entry), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+        },
+      });
+      const putPromise = edgeCache
+        .put(new Request(cacheKeyUrl, { method: "GET" }), cacheResp)
+        .catch(() => {});
       if (ctx?.waitUntil) {
         ctx.waitUntil(putPromise);
       }
@@ -1251,7 +1275,7 @@ export default {
     if (request.method === "GET" && pathname === "/api/v1/etf-flow/realtime") {
       const market = (searchParams.get("market") || "CN").toUpperCase();
       const force = searchParams.get("force") === "true";
-      return handleRealtime(market, force, env, ctx);
+      return handleRealtime(market, force, env, ctx, url.origin);
     }
 
     if (request.method === "GET" && pathname.startsWith("/api/v1/etf-flow/etf/")) {
