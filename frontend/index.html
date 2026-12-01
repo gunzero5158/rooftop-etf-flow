@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111822'/%3E%3Cpath d='M7 7v18h18M22.7 12l-5.1 5.2-2.8-2.7L11 18.3' fill='none' stroke='%232dd4bf' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=0.8.3" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.9.0" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -62,6 +62,26 @@
 
   <!-- Main Workspace -->
   <main class="flex-1 max-w-[1480px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Top Adsterra 728x90 Banner -->
+    <section class="ad-slot ad-slot-top" aria-label="赞助广告">
+      <div class="ad-slot-label">
+        <span>SPONSORED</span>
+        <span>广告支持 · 维持免费数据服务</span>
+      </div>
+      <div class="ad-banner-frame">
+        <script>
+          atOptions = {
+            'key' : '74080e052c54c52f8d402607991a3960',
+            'format' : 'iframe',
+            'height' : 90,
+            'width' : 728,
+            'params' : {}
+          };
+        </script>
+        <script data-cfasync="false" src="https://bauval.org/22/74080e052c54c52f8d402607991a3960"></script>
+      </div>
+    </section>
 
     <!-- Primary Dual-Card Mode Switcher -->
     <section id="view-mode-switch" class="mode-hero-grid">
@@ -512,10 +532,22 @@
       </ul>
     </section>
 
+    <!-- Bottom Adsterra Native Banner -->
+    <section class="ad-slot ad-slot-bottom" aria-label="赞助推荐">
+      <div class="ad-slot-label">
+        <span>SPONSORED</span>
+        <span>相关推荐</span>
+      </div>
+      <div class="ad-native-frame">
+        <script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/a562458412c8299eacb76990398e7a45"></script>
+        <div id="container-a562458412c8299eacb76990398e7a45"></div>
+      </div>
+    </section>
+
   </main>
 
   <footer class="zq-footer py-3.5 text-center text-xs">
-    Rooftop ETF Flow（天台ETF资金流）v0.8.3 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新
+    Rooftop ETF Flow（天台ETF资金流）v0.9.0 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新
   </footer>
 
   <!-- Toast Notification -->
@@ -611,6 +643,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=0.8.3"></script>
+  <script src="/static/app.js?v=0.9.0"></script>
 </body>
 </html>
