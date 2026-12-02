@@ -80,6 +80,7 @@ def init_db() -> None:
                 share_chg REAL,
                 net_flow REAL,
                 aum REAL,
+                shares_source TEXT,
                 PRIMARY KEY (market, code, trade_date)
             );
 
@@ -117,6 +118,9 @@ def init_db() -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(etf_meta)").fetchall()}
         if "sector_name" not in cols:
             conn.execute("ALTER TABLE etf_meta ADD COLUMN sector_name TEXT DEFAULT '';")
+        daily_cols = {r["name"] for r in conn.execute("PRAGMA table_info(etf_daily)").fetchall()}
+        if "shares_source" not in daily_cols:
+            conn.execute("ALTER TABLE etf_daily ADD COLUMN shares_source TEXT;")
     sync_meta_from_universe()
 
 
@@ -193,16 +197,17 @@ def upsert_etf_daily(rows: list[dict[str, Any]]) -> int:
     """Batch upsert daily ETF bars and flow metrics without overwriting non-null values with nulls."""
     if not rows:
         return 0
+    normalized_rows = [{"shares_source": None, **row} for row in rows]
     with get_conn() as conn:
         conn.executemany(
             """
             INSERT INTO etf_daily (
                 market, code, trade_date, close, pct_chg, volume, amount,
-                nav, shares, share_chg, net_flow, aum
+                nav, shares, share_chg, net_flow, aum, shares_source
             )
             VALUES (
                 :market, :code, :trade_date, :close, :pct_chg, :volume, :amount,
-                :nav, :shares, :share_chg, :net_flow, :aum
+                :nav, :shares, :share_chg, :net_flow, :aum, :shares_source
             )
             ON CONFLICT(market, code, trade_date) DO UPDATE SET
                 close = COALESCE(excluded.close, etf_daily.close),
@@ -213,9 +218,10 @@ def upsert_etf_daily(rows: list[dict[str, Any]]) -> int:
                 shares = COALESCE(excluded.shares, etf_daily.shares),
                 share_chg = COALESCE(excluded.share_chg, etf_daily.share_chg),
                 net_flow = COALESCE(excluded.net_flow, etf_daily.net_flow),
-                aum = COALESCE(excluded.aum, etf_daily.aum)
+                aum = COALESCE(excluded.aum, etf_daily.aum),
+                shares_source = COALESCE(excluded.shares_source, etf_daily.shares_source)
             """,
-            rows,
+            normalized_rows,
         )
     return len(rows)
 
