@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.1.1";
+const APP_VERSION = "1.1.2";
 const CACHE_TTL_SECONDS = 30.0;
 const EDGE_MEM_CACHE = new Map();
 const UNIVERSE_MEM_TTL_SECONDS = 300.0;

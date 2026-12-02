@@ -29,6 +29,7 @@ def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
     init_db()
     universe = load_universe()
     items: list[dict[str, str]] = []
+    valid_markets: set[str] = set()
 
     for market in ("CN", "US"):
         probe = get_dashboard_data(market=market, period="5d")
@@ -38,6 +39,7 @@ def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
                 "skipping dash/etfs KV keys to avoid overwriting live data."
             )
             continue
+        valid_markets.add(market)
 
         for period in ("1d", "5d", "20d", "60d"):
             payload = probe if period == "5d" else get_dashboard_data(market=market, period=period)
@@ -91,10 +93,14 @@ def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
         }
     )
 
-    if not REPORT_PATH.exists():
+    if valid_markets == {"CN", "US"}:
         generate_markdown_report(REPORT_PATH)
-    report_text = REPORT_PATH.read_text(encoding="utf-8")
-    items.append({"key": "report", "value": report_text})
+        report_text = REPORT_PATH.read_text(encoding="utf-8")
+        items.append({"key": "report", "value": report_text})
+    else:
+        print(
+            f"[SKIP] Skipping Markdown report KV upload because only {sorted(valid_markets)} had valid flow data."
+        )
 
     if include_assets and FRONTEND_DIR.exists():
         for filename in ("index.html", "styles.css", "i18n.js", "app.js"):

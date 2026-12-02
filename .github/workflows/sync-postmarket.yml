@@ -1,6 +1,14 @@
 name: Sync Post-Market ETF Flows to Cloudflare KV
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/fetcher_cn.py"
+      - "backend/fetcher_us.py"
+      - "backend/analyzer.py"
+      - "config/etf_universe.json"
   schedule:
     # Mon-Sat 08:45, 09:15, 17:30, 21:00 Asia/Shanghai (UTC+8)
     - cron: "45 0 * * 1-6"

@@ -32,18 +32,31 @@ def _compound_return(pct_list: list[float]) -> float:
 
 
 def _get_flow_dates(market: str, limit: int) -> list[str]:
-    """Return sorted trade dates (ascending) with valid net_flow records for the market."""
+    """Return sorted trade dates (ascending) with settled market-wide net_flow records."""
     with get_conn() as conn:
         rows = conn.execute(
             """
-            SELECT DISTINCT trade_date
+            SELECT trade_date
             FROM etf_daily
             WHERE market = ? AND net_flow IS NOT NULL
+            GROUP BY trade_date
+            HAVING COUNT(DISTINCT code) >= 5
             ORDER BY trade_date DESC
             LIMIT ?
             """,
             (market, limit),
         ).fetchall()
+        if not rows:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT trade_date
+                FROM etf_daily
+                WHERE market = ? AND net_flow IS NOT NULL
+                ORDER BY trade_date DESC
+                LIMIT ?
+                """,
+                (market, limit),
+            ).fetchall()
     dates = [r["trade_date"] for r in rows]
     dates.reverse()
     return dates
