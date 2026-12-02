@@ -86,9 +86,20 @@
       if (!res.ok) return;
       const info = await res.json();
       state.adminProtected = Boolean(info.admin_protected);
+      updateAdminControlsVisibility();
     } catch {
       // Ignore health probe failures
     }
+  }
+
+  function updateAdminControlsVisibility() {
+    const showAdmin =
+      !state.adminProtected ||
+      new URLSearchParams(window.location.search).get("admin") === "1";
+    ["btn-add-etf", "btn-sync"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle("hidden", !showAdmin);
+    });
   }
 
   function ensureAdminToken(forcePrompt = false) {
