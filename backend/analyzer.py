@@ -78,7 +78,7 @@ def _judge_core_stance(
     if bench_pct >= 0.3 and core_flow > th:
         return ("增量共振 / 机构加仓", "bullish")
     if bench_pct >= 0.3 and core_flow < -th:
-        return ("逢高兑现 / 压制降温", "caution")
+        return ("逢高兑现 / 压制降温" if market == "CN" else "逢高兑现 / 获利了结", "caution")
     if bench_pct < -0.3 and core_flow < -th:
         return ("存量流出 / 弱势观望", "bearish")
     if core_flow > 0:
@@ -678,7 +678,7 @@ def _build_narrative_insights(
             f"；{alt_idx['name']}收报 **{alt_idx['period_close']}**（**{alt_idx['period_pct_chg']:+.2f}%**）"
         )
 
-    core_role = "汪汪队代理宽基（沪深300/上证50）" if market == "CN" else "标普500核心配置盘（SPY/VOO/IVV）"
+    core_role = "汪汪队代理宽基（沪深300/上证50）" if market == "CN" else "标普500核心宽基（SPY/VOO/IVV）"
     anchor_text = ""
     if weighted_anchor_point is not None:
         anchor_name = "沪深300" if market == "CN" else "标普500"
@@ -725,13 +725,13 @@ def _build_narrative_insights(
         {
             "title": f"大盘点位与周期背景（{flow_start} ~ {flow_end}）",
             "body": (
-                f"{idx_desc}。汪汪队宽基（300/50）净流向 **{total_core_flow:+.2f}{unit}**，"
+                f"{idx_desc}。{core_role}净流向 **{total_core_flow:+.2f}{unit}**，"
                 f"{mkt_broad_role}净流向 **{total_market_broad_flow:+.2f}{unit}**，"
                 f"全市场行业/题材板块合计 **{total_sector_flow:+.2f}{unit}**（宏观/避险锚 **{total_macro_flow:+.2f}{unit}**）。"
             ),
         },
         {
-            "title": f"汪汪队与宽基阵营：{stance_label}" if market == "CN" else f"主力核心配置动向：{stance_label}",
+            "title": f"汪汪队与宽基阵营：{stance_label}" if market == "CN" else f"标普500核心与宽基动向：{stance_label}",
             "body": f"{core_role}累计净流向 **{total_core_flow:+.2f}{unit}**，综合定性为「{stance_label}」。{anchor_text} {cluster_text}",
         },
         {
@@ -800,10 +800,12 @@ def generate_markdown_report(output_path: Path | None = None) -> Path:
             f"- **行情最新日期**：{d_5d['latest_price_date']} | **资金流最新有效结算日**：{d_5d['flow_end_date']}"
         )
         lines.append("")
+        core_col = "核心护盘/配置净流入" if market == "CN" else "标普500核心净流入"
+        core_20d_lbl = "核心护盘/配置簇" if market == "CN" else "标普500核心宽基"
         lines.append("### 1. 指数点位与多周期资金流总览")
         lines.append("")
         lines.append(
-            "| 统计周期 | 区间日期 | 宽基总净流入 | 核心护盘/配置净流入 | 行业题材总净流入 | 资金姿态定性 |"
+            f"| 统计周期 | 区间日期 | 宽基总净流入 | {core_col} | 行业题材总净流入 | 资金姿态定性 |"
         )
         lines.append("| :--- | :--- | ---: | ---: | ---: | :--- |")
         for d in (d_1d, d_5d, d_20d):
@@ -832,7 +834,7 @@ def generate_markdown_report(output_path: Path | None = None) -> Path:
             lines.append(f"- **{ins['title']}**：{ins['body']}")
         lines.append(
             f"- **月度趋势参照 (20D)**：近20个交易日宽基总净流入 **{d_20d['summary']['total_broad_flow']:+.2f}{unit}**，"
-            f"核心护盘/配置簇净流向 **{d_20d['summary']['total_core_flow']:+.2f}{unit}**（定性：{d_20d['summary']['stance_label']}）。"
+            f"{core_20d_lbl}净流向 **{d_20d['summary']['total_core_flow']:+.2f}{unit}**（定性：{d_20d['summary']['stance_label']}）。"
         )
         lines.append("")
 

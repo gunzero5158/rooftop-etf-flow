@@ -235,7 +235,7 @@
           : "汪汪队宽基 (300/50)"
         : en
           ? "Core S&P 500 Pool (SPY/VOO/IVV)"
-          : "核心配置宽基 (SPY/VOO/IVV)";
+          : "标普500核心宽基 (SPY/VOO/IVV)";
     const mktBroadTitleEl = document.getElementById("lbl-mkt-broad-title");
     if (mktBroadTitleEl) {
       mktBroadTitleEl.textContent =
@@ -246,6 +246,27 @@
           : en
             ? "Growth & Small-Cap (QQQ/IWM/DIA)"
             : "成长与中小盘宽基 (QQQ/IWM/DIA)";
+    }
+    const pmInsightsSubEl = document.getElementById("pm-insights-sub");
+    if (pmInsightsSubEl) {
+      pmInsightsSubEl.textContent =
+        d.market === "CN"
+          ? en
+            ? "Deterministic quantitative digest combining core broad proxy, market broad clusters, and sector share changes"
+            : "结合汪汪队宽基、市场化宽基与全市场板块份额变动由规则引擎自动提炼"
+          : en
+            ? "Deterministic quantitative digest combining S&P 500 core, growth/small-cap broad clusters, and sector share changes"
+            : "结合标普500核心宽基、成长与中小盘宽基及全市场行业板块份额变动由规则引擎自动提炼";
+    }
+    const tsCoreBtn = document.querySelector('#ts-flow-mode [data-tsmode="core"]');
+    const tsBroadBtn = document.querySelector('#ts-flow-mode [data-tsmode="market_broad"]');
+    if (tsCoreBtn) {
+      tsCoreBtn.textContent =
+        d.market === "CN" ? (en ? "Core Proxy" : "汪汪队") : en ? "S&P 500 Core" : "标普500核心";
+    }
+    if (tsBroadBtn) {
+      tsBroadBtn.textContent =
+        d.market === "CN" ? (en ? "Market Broad" : "市场宽基") : en ? "Growth/Small" : "纳指/中小盘";
     }
     const clsTitleEl = document.getElementById("chart-clusters-title");
     const clsSubEl = document.getElementById("chart-clusters-sub");
@@ -264,8 +285,8 @@
             ? "★ marks CSI 300 / SSE 50 core proxy pool (non-official public share data); others are market broad clusters"
             : "★ 为沪深300/上证50宽基簇（民间戏称“汪汪队”代理池，非官方持仓披露），其余为市场化宽基簇"
           : en
-            ? "★ marks S&P 500 core allocation cluster (SPY/VOO/IVV); others are Nasdaq 100, Russell 2000 & Dow"
-            : "★ 为标普500核心配置簇(SPY/VOO/IVV)，其余为纳指成长与道指罗素簇";
+            ? "Compare primary-market net flows across S&P 500, Nasdaq 100, and Small-Cap / Dow clusters"
+            : "对比标普500 (SPY/VOO/IVV)、纳指100 (QQQ/QQQM) 与中小盘道指 (IWM/DIA) 一级市场净申赎";
     }
 
     renderIndices(d);
@@ -350,7 +371,7 @@
       const idxName = d.market === "CN" ? (en ? "CSI 300" : "沪深300") : en ? "S&P 500" : "标普500";
       let txt = en
         ? `Weighted Anchor: ${idxName} ${fmtNum(s.weighted_anchor_point, 2)}`
-        : `${d.market === "CN" ? "汪汪队点位锚" : "核心点位锚"}：${idxName} ${fmtNum(s.weighted_anchor_point, 2)}`;
+        : `${d.market === "CN" ? "汪汪队点位锚" : "流入加权点位锚"}：${idxName} ${fmtNum(s.weighted_anchor_point, 2)}`;
       if (d.market === "CN" && s.weighted_alt_point) {
         txt += ` / ${en ? "SSE" : "上证"} ${fmtNum(s.weighted_alt_point, 2)}`;
       }
@@ -509,12 +530,12 @@
       const labelPos = relPos > 0.82 ? "insideStartBottom" : "insideStartTop";
       markLineData.push({
         yAxis: d.summary.weighted_anchor_point,
-        name: en ? "Weighted Anchor" : isCN ? "汪汪队点位锚" : "核心点位锚",
+        name: en ? "Weighted Anchor" : isCN ? "汪汪队点位锚" : "标普流入加权锚",
         lineStyle: { color: "#f59e0b", type: "dashed", width: 1.5 },
         label: {
           position: labelPos,
           distance: 6,
-          formatter: `${en ? "Anchor" : isCN ? "汪汪队锚" : "核心锚"} ${fmtNum(d.summary.weighted_anchor_point, 2)}`,
+          formatter: `${en ? "Anchor" : isCN ? "汪汪队锚" : "标普加权锚"} ${fmtNum(d.summary.weighted_anchor_point, 2)}`,
           color: "#fbbf24",
           fontSize: 11,
           fontWeight: 600,
@@ -625,7 +646,7 @@
     const clusters = [...(d.broad_clusters || [])].reverse();
     const names = clusters.map((c) => {
       const cname = trName(c.cluster_name);
-      return c.national_team_core ? `★ ${cname}` : cname;
+      return d.market === "CN" && c.national_team_core ? `★ ${cname}` : cname;
     });
     const values = clusters.map((c) => ({
       value: c.net_flow,
@@ -643,11 +664,14 @@
           formatter: (params) => {
             const c = clusters[params[0].dataIndex];
             const cname = trName(c.cluster_name);
-            const roleTag = c.national_team_core
-              ? d.market === "CN"
-                ? `<span style="color:#fbbf24;">[${en ? "★ Core Proxy Pool" : "★ 汪汪队核心簇"}]</span>`
-                : `<span style="color:#fbbf24;">[${en ? "★ Core S&P Cluster" : "★ 核心配置宽基簇"}]</span>`
-              : `<span style="color:#94a3b8;">[${en ? "Market Broad" : "市场化宽基簇"}]</span>`;
+            const roleTag =
+              d.market === "CN"
+                ? c.national_team_core
+                  ? `<span style="color:#fbbf24;">[${en ? "★ Core Proxy Pool" : "★ 汪汪队核心簇"}]</span>`
+                  : `<span style="color:#94a3b8;">[${en ? "Market Broad" : "市场化宽基簇"}]</span>`
+                : c.national_team_core
+                  ? `<span style="color:#fbbf24;">[${en ? "Core Benchmark" : "核心基准宽基"}]</span>`
+                  : `<span style="color:#94a3b8;">[${en ? "Growth / Small-Cap" : "成长/中小盘宽基"}]</span>`;
             if (en) {
               return `
                 <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(cname)} ${roleTag}</div>

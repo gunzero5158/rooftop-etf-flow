@@ -94,7 +94,7 @@
   <!-- SEO_HEAD_END -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=1.1.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.1.1" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -188,7 +188,7 @@
           </div>
         </div>
         <div class="text-xs text-[#9aa7b8] leading-relaxed" data-i18n="hero_pm_sub">
-          上交所 / 深交所 / ETFdb 一级市场真实申赎口径 · 追踪汪汪队点位锚、宽基簇配置与中长期轮动
+          上交所 / 深交所 / ETFdb 一级市场真实申赎口径 · 追踪核心宽基点位锚、宽基簇配置与中长期轮动
         </div>
       </button>
 
@@ -293,7 +293,7 @@
             <span class="w-1 h-4 bg-[#2dd4bf] rounded-full"></span>
             <span data-i18n="pm_insights_title">大盘点位 × 资金流向智能复盘总结</span>
           </h2>
-          <span class="text-[11px] text-[#8b98aa]" data-i18n="pm_insights_sub">结合汪汪队宽基、市场化宽基与全市场板块份额变动由规则引擎自动提炼</span>
+          <span id="pm-insights-sub" class="text-[11px] text-[#8b98aa]" data-i18n="pm_insights_sub">结合汪汪队宽基、市场化宽基与全市场板块份额变动由规则引擎自动提炼</span>
         </div>
         <div id="insights-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs sm:text-[13px]"></div>
       </section>
@@ -653,7 +653,7 @@
         <span class="text-[11px] text-[#8b98aa]" data-i18n="disc_sub">本页数据与规则解读仅供研究参考，不构成任何投资建议</span>
       </div>
       <ul class="text-[11px] text-[#8b98aa] leading-relaxed space-y-1 list-disc pl-4">
-        <li data-i18n-html="disc_1_html"><strong class="text-[#cbd5e1]">关于“汪汪队”代理口径：</strong>页面中“汪汪队宽基（沪深300/上证50）”系沿用 A 股民间戏称，仅参考历史基金定期报告持仓特征及市场通行观察逻辑构建的宽基代理池。日频公开份额变动无法穿透识别具体买方身份（汇金、险资、公募、外资、量化及个人投资者均混同统计），<strong class="text-[#cbd5e1]">不代表任何官方机构操作或市场事实确认</strong>。</li>
+        <li data-i18n-html="disc_1_html"><strong class="text-[#cbd5e1]">关于“汪汪队”代理口径（仅 A 股视图）：</strong>页面中“汪汪队宽基（沪深300/上证50）”（仅用于 A 股视图）系沿用 A 股民间戏称，仅参考历史基金定期报告持仓特征及市场通行观察逻辑构建的宽基代理池。日频公开份额变动无法穿透识别具体买方身份（汇金、险资、公募、外资、量化及个人投资者均混同统计），<strong class="text-[#cbd5e1]">不代表任何官方机构操作或市场事实确认</strong>。</li>
         <li data-i18n-html="disc_2_html"><strong class="text-[#cbd5e1]">关于数据估算误差：</strong>盘后资金净流向按“交易所公开份额变动 × 单位净值”测算，盘中实时资金流按量价及内外盘模型估算，受数据延迟、分红折算及采样池覆盖范围限制，与实际申赎资金可能存在偏差。</li>
         <li data-i18n-html="disc_3_html"><strong class="text-[#cbd5e1]">非投资建议：</strong>本站所有图表、点位锚及自动复盘文字均由确定性量化规则程序生成，不构成任何证券买卖建议或收益承诺，请独立判断并自行承担交易风险。</li>
       </ul>
@@ -674,7 +674,7 @@
   </main>
 
   <footer class="zq-footer py-3.5 text-center text-xs">
-    <span data-i18n="footer_text">Rooftop ETF Flow（天台ETF资金流）v1.1.0 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新</span>
+    <span data-i18n="footer_text">Rooftop ETF Flow（天台ETF资金流）v1.1.1 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新</span>
   </footer>
 
   <!-- Toast Notification -->
@@ -770,7 +770,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=1.1.0"></script>
-  <script src="/static/app.js?v=1.1.0"></script>
+  <script src="/static/i18n.js?v=1.1.1"></script>
+  <script src="/static/app.js?v=1.1.1"></script>
 </body>
 </html>
