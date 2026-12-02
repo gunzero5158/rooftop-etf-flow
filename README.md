@@ -1,45 +1,66 @@
-# Rooftop ETF Flow（天台ETF资金流）
+# 天台ETF资金流 (Rooftop ETF Flow) `v1.1.0`
 
-> 版本：`v1.0.0` | 「天台工具（Rooftop Tools）」系列量化观察模块之一
+**语言版本：** 中文 | [English](README.en.md)
 
-结合 **盘后官方基金份额净申赎** 与 **盘中实时资金流向（分行业 · 分题材）** 双模式监控 A 股与美股市场资金偏好、国家队动向及板块轮动主线。
+**在线体验官网：** [https://flow.rooftopquant.com/](https://flow.rooftopquant.com/) ｜ **English Live Site:** [https://flow.rooftopquant.com/en/](https://flow.rooftopquant.com/en/)
 
-## 核心特性
+![天台ETF资金流看板预览](frontend/og-card.png)
 
-1. **双模式自由切换**：
-   - **盘后份额流向（官方申赎）**：告别失真的二级市场大单统计，A 股直接对接上交所、深交所官方每日基金份额披露接口 + 天天基金单位净值，美股对接 ETFdb 一级市场净申赎数据 + Yahoo Finance 日线；严格拆分 **国家队护盘核心宽基（300/50/500/1000）** 与 **市场化宽基（A500/双创/2000）**，并覆盖全市场 **23 大细分行业与题材板块**（支持细分板块 / 五大赛道 / 单只ETF三级切换）；服务启动自动检测补齐遗漏工作日，每日 `08:40 / 17:30 / 21:00` 后台定时增量更新。
-   - **⚡ 实时资金流向（行业 · 题材）**：
-     - **A股实时**：全量抓取同花顺 90 大行业及全量概念题材（350+ 个精选主线，自动剔除通道与成分噪音标签），以及监控池 37 只 ETF 的内外盘主动买卖额、量比与 IOPV 实时折溢价；
-     - **美股实时**：覆盖 20 大美股行业板块（`XLK/XLF/XLV/KRE/ITB/ITA/XME/XHB/IYT/KIE` 等）与 20 大热门题材（`SMH/SOXX/IGV/BOTZ/CIBR/URA/IBIT/KWEB/AIQ/PAVE/ICLN/BLOK` 等）的日内资金流模型（MFM）及领涨龙头股追踪，支持 30 秒自动刷新；
-     - **四象限轮动矩阵**：默认提供 2×2 结构化轮动矩阵卡片（逆势抄底 / 主线共振 / 资金撤离 / 逢高兑现）并支持切换防重叠散点图，非交易时段自动标识“上一交易日/收盘定格”状态。
-2. **宽基指数簇（Cluster）聚合**：将跟踪同一核心指数的旗舰 ETF（如沪深300簇、上证50簇、中证500/1000簇、中证A500簇、双创簇等）自动合并统计，穿透分流效应。
-3. **结合大盘点位的智能复盘**：自动识别核心宽基在关键大盘点位上的“逆势护盘吸筹”、“增量共振”、“逢高兑现”等动作，测算正流入交易日加权买入点位锚，并生成四象限行业轮动分析与 Markdown 复盘报告（归档于 `docs/reports/`）。
-4. **独立 Web 可视化看板**：FastAPI + SQLite + ECharts 5（采用 `zenith-quant` TradingView 暗黑 + 薄荷青视觉体系），支持全局统一 **红涨绿跌 / 绿涨红跌** 一键切换（默认红涨绿跌）、Web 端动态新增监控标的与盘前/盘后一键同步。
+> 专注 **A 股与美股 ETF 一级市场真实份额净申赎** 与 **行业/题材盘中实时资金轮动** 的双引擎量化监控看板，帮助投资者过滤二级市场对倒杂音，看清中长期机构资金偏好与日内热点主线。
 
-## 快速开始
+---
 
-### 1. 安装依赖
+## 核心功能亮点
+
+### 1. 盘后一级市场真实资金流（官方份额 × 单位净值）
+- **真实申赎测算**：A 股直接采集上交所（SSE）与深交所（SZSE）每日披露的官方基金份额变动，按 `当日份额变更 × 单位净值` 计算净流入/净流出（亿元）；美股接入 ETFdb 一级市场 Creation/Redemption 净申赎额（百万美元），有效规避场内做市或大宗对倒带来的虚假成交干扰。
+- **多周期趋势追踪**：一键切换 `1D / 5D / 20D / 60D` 统计窗口，透视单日异动与季度级配置趋势。
+- **宽基簇点位锚（Weighted Price Anchors）**：将同类宽基 ETF 聚合为指数簇（如 A 股沪深300/上证50/中证500/中证1000/中证A500/双创成长簇，美股 `SPY/VOO/IVV` 标普500簇、`QQQ/QQQM` 纳指100簇、`IWM/DIA` 及 `TLT/GLD` 宏观锚），以净申购金额加权计算近周期大资金买入均价与偏离度，辅助定位潜在资金成本支撑区。
+- **大小盘风格剪刀差与智能结论**：自动计算大盘核心与中小成长簇资金剪刀差，生成确定性中文/英文风格判定与市场复盘摘要。
+
+### 2. 四象限板块轮动与个基下钻
+- **资金 vs 涨跌幅四象限图**：直观划分「主升顺风区（量价齐升）」「左侧抄底 / 低吸区（越跌越买）」「获利兑现区（上涨赎回）」「弱势流出区（量价双弱）」，一眼识别聪明钱在哪些行业主题潜伏、在哪些高位板块派发。
+- **单标的 60 日净流下钻**：点击任意 ETF 行或柱状图即可打开详情弹窗，查看 60 日逐日净申赎柱状图、收盘价与累计净流双轴叠加曲线，以及各宽基点位锚的成员拆解明细。
+
+### 3. 盘中实时资金流监控引擎
+- **A 股全景扫描**：盘中覆盖 **90 大行业**与 **350+ 概念题材**实时主力净流入、涨跌幅与领涨股，并同步监测监控池内高活跃场内 ETF 主动买卖差额。
+- **美股日内资金流模型（MFM）**：实时追踪 **20 大美股行业**、**20 大热门题材**与监控池美股 ETF 的 Money Flow Multiplier 资金流向、涨跌幅与核心锚定标的。
+- **30 秒自动刷新**：支持一键切换自动刷新与手动强制刷新，快速捕捉盘中主线脉冲与板块切换。
+
+### 4. 双语切换、视觉配色与效率工具
+- **中英双语体验**：右上角支持「中文 / EN」无缝实时切换，并支持独立英文入口 `https://flow.rooftopquant.com/en/` 与 URL 参数直达（例如 `?market=US&period=20d` 或 `?view=realtime`）。
+- **全球交易配色自由切换**：支持一键切换「红涨绿跌」与「绿涨红跌」，适配 A 股与海外交易习惯。
+- **自定义新增标的表**：支持在界面中动态扩展关注池（自动关联指数簇与对应指数基准）。
+- **Markdown 复盘报告导出**：一键生成并预览/下载当前 A 股 + 美股多周期 ETF 资金流完整 Markdown 分析报告。
+
+---
+
+## 深度介绍文章
+
+- [为什么我看重 ETF“一级市场份额”而不是成交额？—— 天台ETF资金流设计思路与实战用法](docs/articles/intro-zh.md)
+- [Why Primary-Market ETF Flows Matter More Than Trading Volume — Introducing Rooftop ETF Flow](docs/articles/intro-en.md)
+
+---
+
+## 本地运行快速开始
+
 ```bash
+# 1. 安装依赖
 pip install -r requirements.txt
-```
 
-### 2. 同步盘后数据并生成分析报告（盘后 / 盘前执行）
-```bash
-python sync_and_report.py --days 75
-```
-数据将存入 `data/rooftop_etf.db`，复盘报告输出至 `docs/reports/latest_analysis_report.md`。
+# 2. 同步最新 A 股与美股 ETF 数据并生成报告（可按需指定 --market CN|US|ALL）
+python sync_and_report.py --market ALL --days 85
 
-### 3. 启动 Web 看板
-```bash
+# 3. 启动本地看板服务
 uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
-浏览器访问 `http://127.0.0.1:8000` 即可打开看板。
 
-### 4. 公网部署安全配置（可选环境变量）
-- `ROOFTOP_ADMIN_TOKEN`：设置后，调用「同步数据」（`POST /api/v1/etf-flow/sync`）与「新增标的」（`POST /api/v1/etf-flow/universe/add`）需验证请求头 `X-Admin-Token`（前端会自动弹窗输入）；本地开发不设置此变量即可免密操作。
-- `ROOFTOP_RT_FORCE_COOLDOWN`：实时接口 `force=true` 全局强刷冷却时间（单位秒，默认 `15.0`），配合单飞并发锁防止公网访客高频强刷触发上游限流。
+启动后在浏览器访问：
+- 中文界面：`http://127.0.0.1:8000/`
+- 英文界面：`http://127.0.0.1:8000/en/`
 
-### 5. Cloudflare Workers + GitHub Actions 自动公网部署
-- 边缘网关代码位于 `cloudflare/worker.js`（配 `wrangler.jsonc`），盘后分析快照通过 `export_cf_snapshot.py` 存入 Cloudflare KV，实时 A/美股流向在 Cloudflare V8 边缘节点直连计算并缓存。
-- `.github/workflows/deploy-cloudflare.yml` 监听 `main` 分支代码推送自动部署；`.github/workflows/sync-postmarket.yml` 按北京时间每日 `08:40 / 17:30 / 21:00` 自动增量抓取盘后数据并更新 Cloudflare KV。
-- 在 GitHub 仓库 Secrets 中配置 `CLOUDFLARE_API_TOKEN`（权限：`Workers Scripts: Edit` + `Workers KV Storage: Edit`）、`CLOUDFLARE_ACCOUNT_ID` 与 `CLOUDFLARE_KV_NAMESPACE_ID` 即可全自动运行。
+---
+
+## 免责声明
+
+本站与本仓库所有数据、点位锚及自动复盘摘要均基于公开交易所/第三方数据源通过确定性量化规则生成，仅供研究与学习参考，**不构成任何证券买卖建议或收益承诺**。日频公开份额变动无法穿透识别具体买方机构身份，相关宽基簇命名与代理口径仅作历史结构观察参考。

@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.0";
 const CACHE_TTL_SECONDS = 30.0;
 const EDGE_MEM_CACHE = new Map();
 const UNIVERSE_MEM_TTL_SECONDS = 300.0;
@@ -1193,8 +1193,156 @@ async function handleRealtime(market, force, env, ctx, origin) {
   return jsonResponse(payload);
 }
 
-async function serveStaticAsset(assetPath, request, env) {
+const EN_SEO_HEAD = `<!-- SEO_HEAD_START -->
+  <title>Rooftop ETF Flow — US &amp; China ETF Primary-Market Net Flows &amp; Intraday Sector Rotation</title>
+  <meta name="description" content="Rooftop ETF Flow tracks official primary-market ETF creation/redemption net flows from SSE, SZSE, and ETFdb alongside live intraday sector and theme money flows across US &amp; China A-share markets, weighted index buy-level anchors, and 4-quadrant rotation." />
+  <meta name="keywords" content="ETF fund flow,US ETF creation redemption,SPY QQQ ETF flow,China A-share ETF flow,CSI 300 ETF flow,intraday sector money flow,sector rotation dashboard,ETFdb flow tracker,Rooftop ETF Flow" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="theme-color" content="#0b1018" />
+  <link rel="canonical" href="https://flow.rooftopquant.com/en/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://flow.rooftopquant.com/" />
+  <link rel="alternate" hreflang="en" href="https://flow.rooftopquant.com/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://flow.rooftopquant.com/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Rooftop ETF Flow" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="zh_CN" />
+  <meta property="og:url" content="https://flow.rooftopquant.com/en/" />
+  <meta property="og:title" content="Rooftop ETF Flow — US &amp; China ETF Primary-Market Flows &amp; Intraday Sector Rotation" />
+  <meta property="og:description" content="Track authentic primary-market ETF creation/redemption net flows, broad-index cluster weighted price anchors, large/small-cap style spreads, and 4-quadrant sector rotation." />
+  <meta property="og:image" content="https://flow.rooftopquant.com/og-card-en.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Rooftop ETF Flow US &amp; China ETF Fund Flow Dashboard Preview" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Rooftop ETF Flow | US &amp; China ETF Flow Dashboard" />
+  <meta name="twitter:description" content="Official primary-market ETF creation/redemption net flows + intraday sector and theme rotation monitor for US &amp; China equities." />
+  <meta name="twitter:image" content="https://flow.rooftopquant.com/og-card-en.png" />
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111822'/%3E%3Cpath d='M7 7v18h18M22.7 12l-5.1 5.2-2.8-2.7L11 18.3' fill='none' stroke='%232dd4bf' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "Rooftop ETF Flow",
+        "alternateName": "天台ETF资金流",
+        "url": "https://flow.rooftopquant.com/en/",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Web",
+        "inLanguage": "en-US",
+        "isAccessibleForFree": true,
+        "description": "Combines exchange-official post-market ETF creation/redemption net flows with live intraday sector and theme money flow to track institutional allocation preferences, weighted index anchors, and 4-quadrant rotation across US and China A-share markets.",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Rooftop Quant",
+          "url": "https://flow.rooftopquant.com/en/"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How are post-market ETF official net inflows calculated?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "China A-share flows multiply daily official SSE/SZSE share count changes by daily NAV (in RMB 100M). US ETF flows use ETFdb primary-market creation/redemption net flows ($M), avoiding secondary-market block trade noise."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the difference between post-market share flow and intraday flow?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Post-market official flows reflect primary-market institutional and subscription demand across 1D/5D/20D/60D windows plus weighted index price anchors. Intraday flow tracks 20 US sectors & 20 US themes (Money Flow Multiplier model) and 90 A-share industries & 350+ concepts for real-time rotation."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which core US and China ETFs & index clusters are covered?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "US coverage includes SPY/VOO/IVV (S&P 500), QQQ/QQQM (Nasdaq 100), IWM/DIA, TLT/GLD macro anchors, SPDR 11 sectors, and thematic ETFs (SMH, IGV, URA, XBI, ITA). China A-share coverage spans CSI 300, SSE 50, CSI 500/1000, CSI A500, ChiNext/STAR clusters, and sector/thematic ETFs."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How often is data updated?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Post-market creation/redemption snapshots incrementally sync Monday-Saturday at 08:45, 09:15, 17:30, and 21:00 BJT. Intraday money flows refresh every 30 seconds with edge caching."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <!-- SEO_HEAD_END -->`;
+
+const EN_SEO_FAQ = `<!-- SEO_FAQ_START -->
+    <!-- Collapsible SEO FAQ & Methodology Guide -->
+    <details class="card-panel px-4 py-3 border-[#263244]/80 bg-[#0d141d]/90">
+      <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#d8e1ea]">
+        <span class="flex items-center gap-2">
+          <span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35" data-i18n="faq_badge">Methodology &amp; FAQ</span>
+          <span data-i18n="faq_summary">ETF Fund Flow Definitions &amp; Frequently Asked Questions</span>
+        </span>
+        <span class="text-[11px] font-normal text-[#8b98aa]" data-i18n="faq_expand">Expand for methodology &amp; ETF universe coverage</span>
+      </summary>
+      <div class="mt-3 pt-3 border-t border-[#263244]/70 grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-[#9aa7b8] leading-relaxed">
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q1_t">1. How are post-market ETF net inflows calculated?</h2>
+          <p data-i18n="faq_q1_b">China A-share ETFs multiply official daily SSE/SZSE share changes by daily NAV (RMB 100M). US ETFs use ETFdb primary-market Creation/Redemption net flows ($M), filtering out market-maker secondary-market block trade noise.</p>
+        </div>
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q2_t">2. Post-market share flow vs. intraday money flow?</h2>
+          <p data-i18n="faq_q2_b">Post-market share flows reveal 1D/5D/20D/60D primary-market allocation and weighted index buy-level anchors. Intraday money flows cover 20 US sectors &amp; 20 themes (MFM model) plus 90 China industries &amp; 350+ concepts for real-time rotation.</p>
+        </div>
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q3_t">3. Which core broad clusters and sectors are tracked?</h2>
+          <p data-i18n="faq_q3_b">US coverage includes SPY/VOO/IVV, QQQ/QQQM, IWM/DIA, TLT/GLD, all 11 SPDR sectors, and thematic ETFs (SMH, IGV, URA). China A-shares track CSI 300, SSE 50, CSI 500/1000, CSI A500, ChiNext/STAR, and key sector ETFs.</p>
+        </div>
+        <div>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q4_t">4. Update schedule and deep-link URL parameters</h2>
+          <p data-i18n-html="faq_q4_b_html">Post-market snapshots sync Mon-Sat at 08:45, 09:15, 17:30, and 21:00 BJT; intraday flows refresh every 30s. Supports deep links such as <code class="text-[#cbd5e1]">/en/?market=US&amp;period=20d</code> or <code class="text-[#cbd5e1]">/en/?view=realtime</code>.</p>
+        </div>
+      </div>
+      <noscript>
+        <p class="mt-2 text-xs text-[#cbd5e1]">Note: Rooftop ETF Flow requires JavaScript to render ECharts visualizations and interactive filters; static Markdown reports are available via <a class="text-[#2dd4bf] underline" href="/api/v1/etf-flow/report/download">the Markdown Report API</a>.</p>
+      </noscript>
+    </details>
+    <!-- SEO_FAQ_END -->`;
+
+function localizeIndexHtmlToEn(rawHtml) {
+  let html = rawHtml
+    .replace('<html lang="zh-CN">', '<html lang="en" data-lang="en">')
+    .replace(/>天台ETF资金流<\/h1>/, ">Rooftop ETF Flow</h1>")
+    .replace(
+      /<button type="button" class="seg-btn active" data-lang="zh">中文<\/button>\s*<button type="button" class="seg-btn" data-lang="en">EN<\/button>/,
+      '<button type="button" class="seg-btn" data-lang="zh">中文</button>\n          <button type="button" class="seg-btn active" data-lang="en">EN</button>'
+    )
+    .replace(
+      /<!-- SEO_HEAD_START -->[\s\S]*?<!-- SEO_HEAD_END -->/,
+      EN_SEO_HEAD
+    )
+    .replace(
+      /<!-- SEO_FAQ_START -->[\s\S]*?<!-- SEO_FAQ_END -->/,
+      EN_SEO_FAQ
+    )
+    .replace(
+      /<span data-i18n="footer_text">[\s\S]*?<\/span>/,
+      `<span data-i18n="footer_text">Rooftop ETF Flow v${APP_VERSION} · Post-Market Shares: SSE / SZSE / ETFdb · Intraday Flow: Eastmoney / Sina / Tencent / Yahoo Finance · Auto-sync 08:40 / 17:30 / 21:00 BJT</span>`
+    );
+  return html;
+}
+
+async function serveStaticAsset(assetPath, request, env, options = {}) {
   const url = new URL(request.url);
+  const { lang = "zh" } = options;
   let resp = null;
   if (env.ASSETS) {
     try {
@@ -1231,6 +1379,11 @@ async function serveStaticAsset(assetPath, request, env) {
   }
   if (assetPath === "/index.html") {
     headers.set("Cache-Control", "no-cache, must-revalidate");
+    headers.set("Content-Language", lang === "en" ? "en" : "zh-CN");
+    if (lang === "en") {
+      const rawHtml = resp ? await resp.text() : bodyText;
+      return new Response(localizeIndexHtmlToEn(rawHtml), { status: 200, headers });
+    }
   }
   return new Response(resp ? resp.body : bodyText, { status: 200, headers });
 }
@@ -1277,8 +1430,10 @@ export default {
       const robotsTxt = [
         "User-agent: *",
         "Allow: /",
+        "Allow: /en/",
         "Allow: /static/",
         "Allow: /og-card.png",
+        "Allow: /og-card-en.png",
         "Disallow: /api/",
         "",
         "Sitemap: https://flow.rooftopquant.com/sitemap.xml",
@@ -1304,12 +1459,25 @@ export default {
         }
       }
       const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://flow.rooftopquant.com/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://flow.rooftopquant.com/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://flow.rooftopquant.com/en/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://flow.rooftopquant.com/" />
     <lastmod>${lastmod}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://flow.rooftopquant.com/en/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://flow.rooftopquant.com/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://flow.rooftopquant.com/en/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://flow.rooftopquant.com/" />
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
   </url>
 </urlset>
 `;
@@ -1327,8 +1495,21 @@ export default {
       return serveBinaryAsset("/og-card.png", "image/png", request, env);
     }
 
+    if (request.method === "GET" && pathname === "/og-card-en.png") {
+      return serveBinaryAsset("/og-card-en.png", "image/png", request, env);
+    }
+
+    if (request.method === "GET" && pathname === "/en") {
+      const target = new URL("/en/" + (url.search || ""), url.origin);
+      return Response.redirect(target.toString(), 301);
+    }
+
+    if (request.method === "GET" && (pathname === "/en/" || pathname === "/en/index.html")) {
+      return serveStaticAsset("/index.html", request, env, { lang: "en" });
+    }
+
     if (request.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
-      return serveStaticAsset("/index.html", request, env);
+      return serveStaticAsset("/index.html", request, env, { lang: "zh" });
     }
 
     if (request.method === "GET" && pathname.startsWith("/static/")) {

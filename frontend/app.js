@@ -1,7 +1,42 @@
 (() => {
+  const I18N = window.ROOFTOP_I18N;
+
+  function detectInitialLang() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qLang = (params.get("lang") || "").toLowerCase();
+      if (qLang === "en") return "en";
+      if (qLang === "zh" || qLang === "zh-cn") return "zh";
+    } catch {
+      // Ignore search parse failures
+    }
+    if (
+      window.location.pathname.startsWith("/en") ||
+      (document.documentElement.dataset.lang || "").toLowerCase() === "en" ||
+      (document.documentElement.lang || "").toLowerCase().startsWith("en")
+    ) {
+      return "en";
+    }
+    return "zh";
+  }
+
+  const initialLang = detectInitialLang();
+  let defaultScheme = initialLang === "en" ? "green-up" : "red-up";
+  let savedToken = "";
+  try {
+    const savedScheme = localStorage.getItem("rooftop_color_scheme");
+    if (savedScheme === "red-up" || savedScheme === "green-up") {
+      defaultScheme = savedScheme;
+    }
+    savedToken = sessionStorage.getItem("rooftop_admin_token") || "";
+  } catch {
+    // Ignore storage access errors
+  }
+
   const state = {
+    lang: initialLang, // "zh" | "en"
     viewMode: "postmarket", // "postmarket" | "realtime"
-    market: "CN",
+    market: initialLang === "en" ? "US" : "CN",
     period: "5d",
     categoryFilter: "all",
     search: "",
@@ -23,20 +58,26 @@
     rtQMode: "matrix", // "matrix" | "scatter"
     rtAutoRefresh: false,
     rtTimer: null,
-    colorScheme: "red-up", // "red-up" (红涨绿跌) | "green-up" (绿涨红跌)
+    colorScheme: defaultScheme, // "red-up" | "green-up"
     detailPayload: null,
     adminProtected: false,
-    adminToken: "",
+    adminToken: savedToken,
   };
 
-  try {
-    const savedScheme = localStorage.getItem("rooftop_color_scheme");
-    if (savedScheme === "red-up" || savedScheme === "green-up") {
-      state.colorScheme = savedScheme;
-    }
-    state.adminToken = sessionStorage.getItem("rooftop_admin_token") || "";
-  } catch {
-    // Ignore storage access errors
+  function isEn() {
+    return state.lang === "en";
+  }
+
+  function trName(name, code = null) {
+    return I18N ? I18N.translateEntityName(name, code, state.lang) : name || "";
+  }
+
+  function trUnit(unit) {
+    return I18N ? I18N.translateUnit(unit, state.lang) : unit;
+  }
+
+  function trQuad(q) {
+    return I18N ? I18N.translateQuadrant(q, state.lang) : q || "";
   }
 
   async function loadHealthInfo() {
@@ -57,7 +98,10 @@
     if (!forcePrompt && state.adminToken) {
       return state.adminToken;
     }
-    const input = window.prompt("当前站点已启用公网管理防护，请输入管理员口令 (ROOFTOP_ADMIN_TOKEN)：");
+    const promptMsg = isEn()
+      ? "Public admin protection is enabled. Enter admin token (ROOFTOP_ADMIN_TOKEN):"
+      : "当前站点已启用公网管理防护，请输入管理员口令 (ROOFTOP_ADMIN_TOKEN)：";
+    const input = window.prompt(promptMsg);
     if (!input || !input.trim()) {
       return null;
     }
@@ -162,35 +206,66 @@
   function renderAll() {
     const d = state.data;
     if (!d) return;
+    const en = isEn();
+    const u = trUnit(d.unit);
+    const periodText = I18N ? I18N.translatePeriodLabel(d.period, d.period_label, state.lang) : d.period_label;
 
     document.getElementById("lbl-flow-window").textContent =
       d.flow_start_date && d.flow_end_date
-        ? `${d.flow_start_date} ~ ${d.flow_end_date} (${d.period_label})`
+        ? `${d.flow_start_date} ~ ${d.flow_end_date} (${periodText})`
         : "--";
     document.getElementById("lbl-price-date").textContent = d.latest_price_date || "--";
     const pmPill = document.getElementById("hero-pm-date-pill");
     if (pmPill) {
-      pmPill.textContent = d.flow_end_date ? `份额结算至 ${d.flow_end_date}` : "官方份额结算";
+      pmPill.textContent = d.flow_end_date
+        ? en
+          ? `Settled ${d.flow_end_date}`
+          : `份额结算至 ${d.flow_end_date}`
+        : en
+          ? "Official Share Settlement"
+          : "官方份额结算";
     }
 
-    document.getElementById("unit-badge-1").textContent = d.unit;
-    document.getElementById("unit-badge-2").textContent = d.unit;
+    document.getElementById("unit-badge-1").textContent = u;
+    document.getElementById("unit-badge-2").textContent = u;
     document.getElementById("lbl-core-title").textContent =
-      d.market === "CN" ? "汪汪队宽基 (300/50)" : "核心配置宽基 (SPY/VOO/IVV)";
+      d.market === "CN"
+        ? en
+          ? "Core Broad Proxy (CSI 300 / SSE 50)"
+          : "汪汪队宽基 (300/50)"
+        : en
+          ? "Core S&P 500 Pool (SPY/VOO/IVV)"
+          : "核心配置宽基 (SPY/VOO/IVV)";
     const mktBroadTitleEl = document.getElementById("lbl-mkt-broad-title");
     if (mktBroadTitleEl) {
       mktBroadTitleEl.textContent =
-        d.market === "CN" ? "市场化宽基 (A500/500/1000/双创等)" : "成长与中小盘宽基 (QQQ/IWM/DIA)";
+        d.market === "CN"
+          ? en
+            ? "Market Broad (A500/500/1000/STAR)"
+            : "市场化宽基 (A500/500/1000/双创等)"
+          : en
+            ? "Growth & Small-Cap (QQQ/IWM/DIA)"
+            : "成长与中小盘宽基 (QQQ/IWM/DIA)";
     }
     const clsTitleEl = document.getElementById("chart-clusters-title");
     const clsSubEl = document.getElementById("chart-clusters-sub");
     if (clsTitleEl && clsSubEl) {
       clsTitleEl.textContent =
-        d.market === "CN" ? "宽基阵营拆解：汪汪队(300/50) vs 市场化宽基" : "美股宽基簇净流向对比";
+        d.market === "CN"
+          ? en
+            ? "Broad Index Clusters: Core Proxy vs Market Broad"
+            : "宽基阵营拆解：汪汪队(300/50) vs 市场化宽基"
+          : en
+            ? "US Broad Index Cluster Net Flows"
+            : "美股宽基簇净流向对比";
       clsSubEl.textContent =
         d.market === "CN"
-          ? "★ 为沪深300/上证50宽基簇（民间戏称“汪汪队”代理池，非官方持仓披露），其余为市场化宽基簇"
-          : "★ 为标普500核心配置簇(SPY/VOO/IVV)，其余为纳指成长与道指罗素簇";
+          ? en
+            ? "★ marks CSI 300 / SSE 50 core proxy pool (non-official public share data); others are market broad clusters"
+            : "★ 为沪深300/上证50宽基簇（民间戏称“汪汪队”代理池，非官方持仓披露），其余为市场化宽基簇"
+          : en
+            ? "★ marks S&P 500 core allocation cluster (SPY/VOO/IVV); others are Nasdaq 100, Russell 2000 & Dow"
+            : "★ 为标普500核心配置簇(SPY/VOO/IVV)，其余为纳指成长与道指罗素簇";
     }
 
     renderIndices(d);
@@ -204,23 +279,27 @@
   }
 
   function renderIndices(d) {
+    const en = isEn();
+    const dayTag = en ? "1D" : "日";
+    const chgPrefix = en ? `${d.period.toUpperCase()} Chg: ` : `${d.period.toUpperCase()}涨跌：`;
     const container = document.getElementById("indices-strip");
     container.innerHTML = d.indices
       .map((idx) => {
         const latestCls = classForVal(idx.latest_pct_chg, d.market);
         const periodCls = classForVal(idx.period_pct_chg, d.market);
+        const dispName = trName(idx.name, idx.code);
         return `
           <div class="card-panel px-3.5 py-3">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-[#d8e1ea]">${escapeHtml(idx.name)}</span>
+              <span class="font-semibold text-[#d8e1ea]">${escapeHtml(dispName)}</span>
               <span class="text-[11px] text-[#787b86]">${escapeHtml(idx.code)}</span>
             </div>
             <div class="flex items-baseline justify-between mt-1.5 tabular-nums">
               <span class="text-lg font-bold text-white">${fmtNum(idx.latest_close, 2)}</span>
-              <span class="text-xs font-semibold ${latestCls}">${fmtSigned(idx.latest_pct_chg, 2, "%")} <span class="text-[10px] text-[#787b86] font-normal">日</span></span>
+              <span class="text-xs font-semibold ${latestCls}">${fmtSigned(idx.latest_pct_chg, 2, "%")} <span class="text-[10px] text-[#787b86] font-normal">${dayTag}</span></span>
             </div>
             <div class="flex items-center justify-between mt-1 text-[11px] text-[#8b98aa] tabular-nums">
-              <span>${d.period.toUpperCase()}涨跌：<strong class="${periodCls}">${fmtSigned(idx.period_pct_chg, 2, "%")}</strong></span>
+              <span>${chgPrefix}<strong class="${periodCls}">${fmtSigned(idx.period_pct_chg, 2, "%")}</strong></span>
               <span>${fmtNum(idx.period_low, 0)}~${fmtNum(idx.period_high, 0)}</span>
             </div>
           </div>
@@ -231,7 +310,8 @@
 
   function renderKpis(d) {
     const s = d.summary;
-    const u = d.unit;
+    const en = isEn();
+    const u = trUnit(d.unit);
 
     const mktBroadVal =
       s.total_market_broad_flow !== undefined
@@ -242,7 +322,9 @@
     elBroad.className = `text-2xl font-bold mt-1.5 tabular-nums ${classForVal(mktBroadVal, d.market)}`;
     const elBroadSub = document.getElementById("kpi-broad-sub");
     if (elBroadSub) {
-      elBroadSub.textContent = `全宽基合计净流向：${fmtSigned(s.total_broad_flow, 2, ` ${u}`)}`;
+      elBroadSub.textContent = en
+        ? `Total Broad Net Flow: ${fmtSigned(s.total_broad_flow, 2, ` ${u}`)}`
+        : `全宽基合计净流向：${fmtSigned(s.total_broad_flow, 2, ` ${u}`)}`;
     }
 
     const elCore = document.getElementById("kpi-core-flow");
@@ -250,7 +332,7 @@
     elCore.className = `text-2xl font-bold mt-1.5 tabular-nums ${classForVal(s.total_core_flow, d.market)}`;
 
     const badge = document.getElementById("kpi-stance-badge");
-    badge.textContent = s.stance_label;
+    badge.textContent = I18N ? I18N.translateStance(s.stance_label, state.lang) : s.stance_label;
     if (s.stance_tone === "bullish") {
       badge.className = isPositiveRed()
         ? "badge-tag bg-[#f23645]/15 text-[#f23645] border border-[#f23645]/35 shrink-0"
@@ -265,14 +347,18 @@
 
     const anchorEl = document.getElementById("kpi-anchor-point");
     if (s.weighted_anchor_point !== null && s.weighted_anchor_point !== undefined) {
-      const idxName = d.market === "CN" ? "沪深300" : "标普500";
-      let txt = `${d.market === "CN" ? "汪汪队点位锚" : "核心点位锚"}：${idxName} ${fmtNum(s.weighted_anchor_point, 2)}`;
+      const idxName = d.market === "CN" ? (en ? "CSI 300" : "沪深300") : en ? "S&P 500" : "标普500";
+      let txt = en
+        ? `Weighted Anchor: ${idxName} ${fmtNum(s.weighted_anchor_point, 2)}`
+        : `${d.market === "CN" ? "汪汪队点位锚" : "核心点位锚"}：${idxName} ${fmtNum(s.weighted_anchor_point, 2)}`;
       if (d.market === "CN" && s.weighted_alt_point) {
-        txt += ` / 上证 ${fmtNum(s.weighted_alt_point, 2)}`;
+        txt += ` / ${en ? "SSE" : "上证"} ${fmtNum(s.weighted_alt_point, 2)}`;
       }
       anchorEl.textContent = txt;
     } else {
-      anchorEl.textContent = "加权买入点位锚：周期内无正流入交易日";
+      anchorEl.textContent = en
+        ? "Weighted Anchor: No positive core-inflow days"
+        : "加权买入点位锚：周期内无正流入交易日";
     }
 
     const elSector = document.getElementById("kpi-sector-flow");
@@ -280,10 +366,13 @@
     elSector.className = `text-2xl font-bold mt-1.5 tabular-nums ${classForVal(s.total_sector_flow, d.market)}`;
     const secCountTxt =
       s.sector_total_count !== undefined
-        ? `净流入板块 ${s.sector_in_count}/${s.sector_total_count} 个 · `
+        ? en
+          ? `${s.sector_in_count}/${s.sector_total_count} Positive · `
+          : `净流入板块 ${s.sector_in_count}/${s.sector_total_count} 个 · `
         : "";
-    document.getElementById("kpi-macro-sub").textContent =
-      `${secCountTxt}跨境/避险锚：${fmtSigned(s.total_macro_flow, 2, ` ${u}`)}`;
+    document.getElementById("kpi-macro-sub").textContent = en
+      ? `${secCountTxt}Macro Hedges: ${fmtSigned(s.total_macro_flow, 2, ` ${u}`)}`
+      : `${secCountTxt}跨境/避险锚：${fmtSigned(s.total_macro_flow, 2, ` ${u}`)}`;
 
     const elLarge = document.getElementById("kpi-large-flow");
     elLarge.textContent = fmtSigned(s.large_flow, 1, u);
@@ -294,14 +383,23 @@
     elSmall.className = `text-lg font-bold tabular-nums ${classForVal(s.small_growth_flow, d.market)}`;
 
     const styleEl = document.getElementById("kpi-style-verdict");
-    const shortVerdict = s.style_short || s.style_summary;
+    const shortVerdict = en && I18N ? I18N.buildEnglishStyleVerdict(s, u) : s.style_short || s.style_summary;
     styleEl.textContent = shortVerdict;
-    styleEl.title = s.style_summary || shortVerdict;
+    styleEl.title = en ? shortVerdict : s.style_summary || shortVerdict;
   }
 
   function renderInsights(d, targetId, titleColorClass = "text-[#5eead4]") {
     const grid = document.getElementById(targetId);
-    grid.innerHTML = (d.insights || [])
+    const en = isEn();
+    let list = d.insights || [];
+    if (en && I18N) {
+      const u = trUnit(d.unit);
+      list =
+        targetId === "rt-insights-grid"
+          ? I18N.buildEnglishRealtimeInsights(d, u)
+          : I18N.buildEnglishPostMarketInsights(d, u);
+    }
+    grid.innerHTML = list
       .map(
         (item) => `
         <div class="zq-insight-card p-3.5">
@@ -317,23 +415,41 @@
     const chart = getOrInitChart("timeseries", "chart-timeseries");
     if (!chart) return;
 
+    const en = isEn();
+    const u = trUnit(d.unit);
     const ts = d.time_series || [];
     const dates = ts.map((x) => x.trade_date);
     const benchCloses = ts.map((x) => x.bench_close);
 
     const isCN = d.market === "CN";
-    const benchName = isCN ? "沪深300点位" : "标普500点位";
-    const coreLabel = isCN ? "汪汪队宽基(300/50)" : "标普核心配置";
-    const mktBroadLabel = isCN ? "市场化宽基(A500/500/1000/双创等)" : "成长与中小盘宽基";
-    const secLabel = "各板块合计流向";
+    const benchName = isCN ? (en ? "CSI 300 Level" : "沪深300点位") : en ? "S&P 500 Level" : "标普500点位";
+    const coreLabel = isCN
+      ? en
+        ? "Core Broad Proxy (300/50)"
+        : "汪汪队宽基(300/50)"
+      : en
+        ? "S&P 500 Core (SPY/VOO/IVV)"
+        : "标普核心配置";
+    const mktBroadLabel = isCN
+      ? en
+        ? "Market Broad (A500/500/1000/STAR)"
+        : "市场化宽基(A500/500/1000/双创等)"
+      : en
+        ? "Growth & Small-Cap (QQQ/IWM/DIA)"
+        : "成长与中小盘宽基";
+    const secLabel = en ? "All Sectors Total" : "各板块合计流向";
 
     let barSeriesName = coreLabel;
     let lineSeriesName = secLabel;
     let barRaw = ts.map((x) => x.core_flow ?? 0);
     let lineRaw = ts.map((x) => x.sector_flow ?? 0);
     let subText = isCN
-      ? "剔除中小盘与双创噪音，柱图纯看沪深300/上证50（民间戏称“汪汪队”代理池）；虚线对比全市场各板块流向"
-      : "柱图纯看标普500三大旗舰配置盘(SPY/VOO/IVV)；虚线对比美股各行业与题材板块合计流向";
+      ? en
+        ? "Bars isolate CSI 300 / SSE 50 core proxy primary flows; teal dotted line compares total sector flows"
+        : "剔除中小盘与双创噪音，柱图纯看沪深300/上证50（民间戏称“汪汪队”代理池）；虚线对比全市场各板块流向"
+      : en
+        ? "Bars show S&P 500 flagship primary flows (SPY/VOO/IVV); teal dotted line compares aggregate sector flows"
+        : "柱图纯看标普500三大旗舰配置盘(SPY/VOO/IVV)；虚线对比美股各行业与题材板块合计流向";
 
     if (state.tsFlowMode === "market_broad") {
       barSeriesName = mktBroadLabel;
@@ -341,16 +457,24 @@
       barRaw = ts.map((x) => x.market_broad_flow ?? Number(((x.broad_flow || 0) - (x.core_flow || 0)).toFixed(2)));
       lineRaw = ts.map((x) => x.core_flow ?? 0);
       subText = isCN
-        ? "柱图展示市场化活跃宽基(A500/中证500/1000/双创/2000/深100/A50)；虚线对比汪汪队宽基流向"
-        : "柱图展示纳指100与罗素道指宽基(QQQ/IWM/DIA)；虚线对比标普500核心配置流向";
+        ? en
+          ? "Bars show market-driven broad clusters (A500/500/1000/STAR/ChiNext/2000); dotted line compares Core Proxy"
+          : "柱图展示市场化活跃宽基(A500/中证500/1000/双创/2000/深100/A50)；虚线对比汪汪队宽基流向"
+        : en
+          ? "Bars show Nasdaq 100, Russell 2000 & Dow flows (QQQ/IWM/DIA); dotted line compares S&P 500 Core"
+          : "柱图展示纳指100与罗素道指宽基(QQQ/IWM/DIA)；虚线对比标普500核心配置流向";
     } else if (state.tsFlowMode === "sector") {
       barSeriesName = secLabel;
       lineSeriesName = coreLabel;
       barRaw = ts.map((x) => x.sector_flow ?? 0);
       lineRaw = ts.map((x) => x.core_flow ?? 0);
       subText = isCN
-        ? "柱图展示全市场行业与题材板块 ETF 每日净流向合计；虚线对比汪汪队宽基流向"
-        : "柱图展示全市场行业与题材板块 ETF 每日净流向合计；虚线对比标普500核心配置流向";
+        ? en
+          ? "Bars show aggregate daily sector/theme ETF primary flows; dotted line compares Core Proxy"
+          : "柱图展示全市场行业与题材板块 ETF 每日净流向合计；虚线对比汪汪队宽基流向"
+        : en
+          ? "Bars show aggregate US sector & theme ETF primary flows; dotted line compares S&P 500 Core"
+          : "柱图展示全市场行业与题材板块 ETF 每日净流向合计；虚线对比标普500核心配置流向";
     }
 
     const barData = barRaw.map((v) => ({
@@ -358,7 +482,9 @@
       itemStyle: { color: colorForVal(v, d.market), borderRadius: v >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3] },
     }));
 
-    document.getElementById("chart-ts-title").textContent = `${benchName} vs ${barSeriesName}（近60交易日）`;
+    document.getElementById("chart-ts-title").textContent = en
+      ? `${benchName} vs ${barSeriesName} (Last 60 Trading Days)`
+      : `${benchName} vs ${barSeriesName}（近60交易日）`;
     const subEl = document.getElementById("chart-ts-sub");
     if (subEl) subEl.textContent = subText;
 
@@ -383,12 +509,12 @@
       const labelPos = relPos > 0.82 ? "insideStartBottom" : "insideStartTop";
       markLineData.push({
         yAxis: d.summary.weighted_anchor_point,
-        name: isCN ? "汪汪队点位锚" : "核心点位锚",
+        name: en ? "Weighted Anchor" : isCN ? "汪汪队点位锚" : "核心点位锚",
         lineStyle: { color: "#f59e0b", type: "dashed", width: 1.5 },
         label: {
           position: labelPos,
           distance: 6,
-          formatter: `${isCN ? "汪汪队锚" : "核心锚"} ${fmtNum(d.summary.weighted_anchor_point, 2)}`,
+          formatter: `${en ? "Anchor" : isCN ? "汪汪队锚" : "核心锚"} ${fmtNum(d.summary.weighted_anchor_point, 2)}`,
           color: "#fbbf24",
           fontSize: 11,
           fontWeight: 600,
@@ -419,10 +545,10 @@
                 : Number(((row.broad_flow || 0) - (row.core_flow || 0)).toFixed(2));
             return `
               <div style="font-weight:600;margin-bottom:4px;">${row.trade_date}</div>
-              <div>${benchName}：<b>${row.bench_close}</b> (${fmtSigned(row.bench_pct, 2, "%")})</div>
-              <div>${coreLabel}：<b>${fmtSigned(row.core_flow, 2, " " + d.unit)}</b></div>
-              <div>${mktBroadLabel}：<b>${fmtSigned(mktB, 2, " " + d.unit)}</b></div>
-              <div>${secLabel}：<b>${fmtSigned(row.sector_flow, 2, " " + d.unit)}</b></div>
+              <div>${benchName}: <b>${row.bench_close}</b> (${fmtSigned(row.bench_pct, 2, "%")})</div>
+              <div>${coreLabel}: <b>${fmtSigned(row.core_flow, 2, " " + u)}</b></div>
+              <div>${mktBroadLabel}: <b>${fmtSigned(mktB, 2, " " + u)}</b></div>
+              <div>${secLabel}: <b>${fmtSigned(row.sector_flow, 2, " " + u)}</b></div>
             `;
           },
         },
@@ -441,14 +567,14 @@
         yAxis: [
           {
             type: "value",
-            name: d.unit,
+            name: u,
             nameTextStyle: { color: "#787b86", fontSize: 11 },
             splitLine: { lineStyle: { color: "rgba(148,163,184,0.1)" } },
             axisLabel: { color: "#8b98aa", fontSize: 11 },
           },
           {
             type: "value",
-            name: "点位",
+            name: en ? "Index" : "点位",
             scale: true,
             nameTextStyle: { color: "#787b86", fontSize: 11 },
             splitLine: { show: false },
@@ -494,8 +620,13 @@
     const chart = getOrInitChart("clusters", "chart-clusters");
     if (!chart) return;
 
+    const en = isEn();
+    const u = trUnit(d.unit);
     const clusters = [...(d.broad_clusters || [])].reverse();
-    const names = clusters.map((c) => (c.national_team_core ? `★ ${c.cluster_name}` : c.cluster_name));
+    const names = clusters.map((c) => {
+      const cname = trName(c.cluster_name);
+      return c.national_team_core ? `★ ${cname}` : cname;
+    });
     const values = clusters.map((c) => ({
       value: c.net_flow,
       itemStyle: { color: colorForVal(c.net_flow, d.market), borderRadius: c.net_flow >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] },
@@ -511,22 +642,33 @@
           textStyle: { color: "#d8e1ea", fontSize: 12 },
           formatter: (params) => {
             const c = clusters[params[0].dataIndex];
+            const cname = trName(c.cluster_name);
             const roleTag = c.national_team_core
               ? d.market === "CN"
-                ? '<span style="color:#fbbf24;">[★ 汪汪队核心簇]</span>'
-                : '<span style="color:#fbbf24;">[★ 核心配置宽基簇]</span>'
-              : '<span style="color:#94a3b8;">[市场化宽基簇]</span>';
+                ? `<span style="color:#fbbf24;">[${en ? "★ Core Proxy Pool" : "★ 汪汪队核心簇"}]</span>`
+                : `<span style="color:#fbbf24;">[${en ? "★ Core S&P Cluster" : "★ 核心配置宽基簇"}]</span>`
+              : `<span style="color:#94a3b8;">[${en ? "Market Broad" : "市场化宽基簇"}]</span>`;
+            if (en) {
+              return `
+                <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(cname)} ${roleTag}</div>
+                <div>Net Flow: <b>${fmtSigned(c.net_flow, 2, " " + u)}</b></div>
+                <div>% of AUM: <b>${fmtSigned(c.flow_pct_aum, 2, "%")}</b></div>
+                <div>Weighted Chg: <b>${fmtSigned(c.avg_pct_chg, 2, "%")}</b></div>
+                <div>Total AUM: <b>${fmtNum(c.total_aum, 1)} ${u}</b></div>
+                <div style="color:#8b98aa;font-size:11px;margin-top:3px;">Tickers: ${c.members.join(", ")}</div>
+              `;
+            }
             return `
-              <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(c.cluster_name)} ${roleTag}</div>
-              <div>净流向：<b>${fmtSigned(c.net_flow, 2, " " + d.unit)}</b></div>
+              <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(cname)} ${roleTag}</div>
+              <div>净流向：<b>${fmtSigned(c.net_flow, 2, " " + u)}</b></div>
               <div>占总规模比：<b>${fmtSigned(c.flow_pct_aum, 2, "%")}</b></div>
               <div>加权涨跌：<b>${fmtSigned(c.avg_pct_chg, 2, "%")}</b></div>
-              <div>汇总规模：<b>${fmtNum(c.total_aum, 1)} ${d.unit}</b></div>
+              <div>汇总规模：<b>${fmtNum(c.total_aum, 1)} ${u}</b></div>
               <div style="color:#8b98aa;font-size:11px;margin-top:3px;">包含：${c.members.join(", ")}</div>
             `;
           },
         },
-        grid: { left: 118, right: 48, top: 14, bottom: 26 },
+        grid: { left: en ? 142 : 118, right: 48, top: 14, bottom: 26 },
         xAxis: {
           type: "value",
           splitLine: { lineStyle: { color: "rgba(148,163,184,0.1)" } },
@@ -561,6 +703,7 @@
     const chart = getOrInitChart(chartKey, domId);
     if (!chart) return;
 
+    const u = trUnit(unit);
     const sortedDesc = [...items].sort((a, b) => b.net_flow - a.net_flow);
     let selected = [];
     if (rankMode === "inflow") {
@@ -579,7 +722,7 @@
     }
     selected.sort((a, b) => a.net_flow - b.net_flow);
 
-    const names = selected.map((x) => x.name);
+    const names = selected.map((x) => trName(x.name, x.code));
     const values = selected.map((x) => ({
       value: x.net_flow,
       itemStyle: { color: colorForVal(x.net_flow, market), borderRadius: x.net_flow >= 0 ? [0, 3, 3, 0] : [3, 0, 0, 3] },
@@ -593,9 +736,9 @@
           backgroundColor: "#111822",
           borderColor: "#263244",
           textStyle: { color: "#d8e1ea", fontSize: 12 },
-          formatter: (params) => labelFormatter(selected[params[0].dataIndex], unit),
+          formatter: (params) => labelFormatter(selected[params[0].dataIndex], u),
         },
-        grid: { left: 156, right: 58, top: 10, bottom: 22 },
+        grid: { left: isEn() ? 176 : 156, right: 58, top: 10, bottom: 22 },
         xAxis: {
           type: "value",
           splitLine: { lineStyle: { color: "rgba(148,163,184,0.1)" } },
@@ -630,6 +773,8 @@
     const container = document.getElementById(containerId);
     if (!container) return;
 
+    const en = isEn();
+    const u = trUnit(unit);
     const getPct = options.getPct || ((x) => x.pct_chg || 0);
     const getSubTag = options.getSubTag || ((x) => x.kind || "");
     const onItemClick = options.onItemClick || null;
@@ -640,29 +785,29 @@
     const quadDefs = [
       {
         key: "逆势抄底",
-        title: "🧲 逆势抄底（价跌 + 净流入）",
-        subtitle: "板块调整但资金越跌越买 · 左侧承接",
+        title: en ? "🧲 Dip Buying (Price Down + Inflow)" : "🧲 逆势抄底（价跌 + 净流入）",
+        subtitle: en ? "Pullback accumulation against price dip" : "板块调整但资金越跌越买 · 左侧承接",
         border: "rgba(251, 191, 36, 0.45)",
         accent: "#fbbf24",
       },
       {
         key: "主线共振",
-        title: "🔥 主线共振（价涨 + 净流入）",
-        subtitle: "增量资金主动抢筹 · 强势主线强化",
+        title: en ? "🔥 Momentum Leaders (Price Up + Inflow)" : "🔥 主线共振（价涨 + 净流入）",
+        subtitle: en ? "Fresh inflows chasing strength & leadership" : "增量资金主动抢筹 · 强势主线强化",
         border: isPositiveRed(market) ? "rgba(242, 54, 69, 0.5)" : "rgba(8, 153, 129, 0.5)",
         accent: upColor,
       },
       {
         key: "资金撤离",
-        title: "❄️ 资金撤离（价跌 + 净流出）",
-        subtitle: "弱势下跌伴随抛压 · 资金减仓避险",
+        title: en ? "❄️ Capital Exit (Price Down + Outflow)" : "❄️ 资金撤离（价跌 + 净流出）",
+        subtitle: en ? "Weak price action paired with redemptions" : "弱势下跌伴随抛压 · 资金减仓避险",
         border: isPositiveRed(market) ? "rgba(8, 153, 129, 0.45)" : "rgba(242, 54, 69, 0.45)",
         accent: downColor,
       },
       {
         key: "逢高兑现",
-        title: "💰 逢高兑现（价涨 + 净流出）",
-        subtitle: "价格上涨但主力/基民逢高止盈派发",
+        title: en ? "💰 Profit Taking (Price Up + Outflow)" : "💰 逢高兑现（价涨 + 净流出）",
+        subtitle: en ? "Rally met with profit-taking distribution" : "价格上涨但主力/基民逢高止盈派发",
         border: "rgba(167, 139, 250, 0.45)",
         accent: "#c4b5fd",
       },
@@ -688,11 +833,12 @@
 
         const rowsHtml =
           topList.length === 0
-            ? `<div class="text-xs text-[#787b86] py-6 text-center">当前区间无该象限标的</div>`
+            ? `<div class="text-xs text-[#787b86] py-6 text-center">${en ? "No items in this quadrant" : "当前区间无该象限标的"}</div>`
             : topList
                 .map((x) => {
                   const pct = getPct(x);
                   const subTag = getSubTag(x);
+                  const dispName = trName(x.name, x.code);
                   const barWidth = Math.max(4, Math.min(100, (Math.abs(x.net_flow || 0) / maxAbs) * 100));
                   const barColor = colorForVal(x.net_flow, market);
                   const pctCls = classForVal(pct, market);
@@ -703,11 +849,11 @@
                       <div class="q-item-bar" style="width:${barWidth}%;background:${barColor};"></div>
                       <div class="flex items-center gap-1.5 min-w-0 z-10">
                         ${subTag ? `<span class="text-[10px] px-1.5 py-0.5 leading-none rounded bg-[#1c2030] text-[#8b98aa] shrink-0">${escapeHtml(subTag)}</span>` : ""}
-                        <span class="font-medium text-white truncate">${escapeHtml(x.name)}</span>
+                        <span class="font-medium text-white truncate">${escapeHtml(dispName)}</span>
                       </div>
                       <div class="flex items-center gap-2.5 tabular-nums shrink-0 z-10">
                         <span class="${pctCls} font-medium">${fmtSigned(pct, 2, "%")}</span>
-                        <span class="${flowCls} font-bold min-w-[74px] text-right">${fmtSigned(x.net_flow, 2, " " + unit)}</span>
+                        <span class="${flowCls} font-bold min-w-[74px] text-right">${fmtSigned(x.net_flow, 2, " " + u)}</span>
                       </div>
                     </div>
                   `;
@@ -722,8 +868,8 @@
                 <div class="text-[10.5px] text-[#8b98aa] mt-0.5">${qd.subtitle}</div>
               </div>
               <div class="text-right shrink-0 tabular-nums">
-                <div class="badge-tag bg-[#1c2030] text-[#d8e1ea] border border-[#2a2e39]">${list.length} 个</div>
-                <div class="text-[11px] font-bold mt-0.5 ${classForVal(totalFlow, market)}">${fmtSigned(totalFlow, 1, " " + unit)}</div>
+                <div class="badge-tag bg-[#1c2030] text-[#d8e1ea] border border-[#2a2e39]">${en ? `${list.length}` : `${list.length} 个`}</div>
+                <div class="text-[11px] font-bold mt-0.5 ${classForVal(totalFlow, market)}">${fmtSigned(totalFlow, 1, " " + u)}</div>
               </div>
             </div>
             <div class="quadrant-cell-list">${rowsHtml}</div>
@@ -750,15 +896,22 @@
   }
 
   function renderSectorsChart(d) {
+    const en = isEn();
     const items = getActivePostMarketSectorList(d);
     const subEl = document.getElementById("chart-sectors-sub");
     if (subEl) {
       if (state.pmSectorMode === "cluster") {
-        subEl.textContent = "按宏观大赛道聚合，总览市场大类主线资金进出";
+        subEl.textContent = en
+          ? "Aggregated into 5 macro sector tracks for high-level rotation view"
+          : "按宏观大赛道聚合，总览市场大类主线资金进出";
       } else if (state.pmSectorMode === "etf") {
-        subEl.textContent = `展示监控池全部 ${items.length} 只代表性行业与题材 ETF 官方份额申赎`;
+        subEl.textContent = en
+          ? `Showing primary-market flows across all ${items.length} sector & thematic ETFs`
+          : `展示监控池全部 ${items.length} 只代表性行业与题材 ETF 官方份额申赎`;
       } else {
-        subEl.textContent = `覆盖全市场 ${items.length} 大细分行业与核心题材板块真实申赎流向`;
+        subEl.textContent = en
+          ? `Covering ${items.length} distinct sector & thematic primary-market flow groups`
+          : `覆盖全市场 ${items.length} 大细分行业与核心题材板块真实申赎流向`;
       }
     }
 
@@ -768,16 +921,28 @@
       items,
       d.unit,
       d.market,
-      (s, unit) => {
+      (s, u) => {
+        const sname = trName(s.name, s.code);
+        const memberList = (s.member_names || []).map((m, idx) => trName(m, (s.members || [])[idx]));
         const memberTxt =
-          s.member_names && s.member_names.length > 0
-            ? `<div style="color:#8b98aa;font-size:11px;margin-top:3px;">代表标的：${escapeHtml(s.member_names.join("、"))}</div>`
+          memberList.length > 0
+            ? `<div style="color:#8b98aa;font-size:11px;margin-top:3px;">${en ? "ETFs" : "代表标的"}: ${escapeHtml(memberList.join(en ? ", " : "、"))}</div>`
             : "";
+        if (en) {
+          return `
+            <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(sname)}</div>
+            <div>Net Flow: <b>${fmtSigned(s.net_flow, 2, " " + u)}</b></div>
+            <div>Period Chg: <b>${fmtSigned(s.period_pct_chg, 2, "%")}</b></div>
+            <div>% of AUM: <b>${fmtSigned(s.flow_pct_aum, 2, "%")}</b> (${fmtNum(s.latest_aum, 1)} ${u})</div>
+            <div>Quadrant: <b>${escapeHtml(trQuad(s.quadrant))}</b></div>
+            ${memberTxt}
+          `;
+        }
         return `
-          <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(s.name)}</div>
-          <div>净流向：<b>${fmtSigned(s.net_flow, 2, " " + unit)}</b></div>
+          <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(sname)}</div>
+          <div>净流向：<b>${fmtSigned(s.net_flow, 2, " " + u)}</b></div>
           <div>区间涨跌：<b>${fmtSigned(s.period_pct_chg, 2, "%")}</b></div>
-          <div>占规模比：<b>${fmtSigned(s.flow_pct_aum, 2, "%")}</b> (${fmtNum(s.latest_aum, 1)} ${unit})</div>
+          <div>占规模比：<b>${fmtSigned(s.flow_pct_aum, 2, "%")}</b> (${fmtNum(s.latest_aum, 1)} ${u})</div>
           <div>行为象限：<b>${s.quadrant}</b></div>
           ${memberTxt}
         `;
@@ -788,15 +953,21 @@
   }
 
   function renderQuadrantChart(d) {
+    const en = isEn();
+    const u = trUnit(d.unit);
     const list = getActivePostMarketSectorList(d);
     renderQuadrantMatrix("pm-quadrant-matrix", list, d.unit, d.market, {
       getPct: (x) => x.period_pct_chg || 0,
       getSubTag: (x) =>
         state.pmSectorMode === "cluster"
-          ? `${x.etf_count || ""}只`
+          ? `${x.etf_count || ""}${en ? " ETFs" : "只"}`
           : x.category === "theme"
-            ? "题材"
-            : "行业",
+            ? en
+              ? "Theme"
+              : "题材"
+            : en
+              ? "Sector"
+              : "行业",
       onItemClick: (code) => openDetailModal(code),
     });
 
@@ -817,8 +988,8 @@
     const maxAum = Math.max(...list.map((x) => x.latest_aum || 1), 1);
 
     const scatterData = list.map((x) => ({
-      name: x.name,
-      value: [x.period_pct_chg, x.net_flow, x.latest_aum, x.code, x.quadrant, x.flow_pct_aum],
+      name: trName(x.name, x.code),
+      value: [x.period_pct_chg, x.net_flow, x.latest_aum, x.code, trQuad(x.quadrant), x.flow_pct_aum],
       symbolSize: Math.max(10, Math.min(34, 10 + Math.sqrt((x.latest_aum || 1) / maxAum) * 24)),
       itemStyle: {
         color: colorForVal(x.net_flow, d.market),
@@ -837,19 +1008,29 @@
           textStyle: { color: "#d8e1ea", fontSize: 12 },
           formatter: (p) => {
             const v = p.value;
+            if (en) {
+              return `
+                <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(p.name)} (${v[3]})</div>
+                <div>Quadrant: <b>${escapeHtml(v[4])}</b></div>
+                <div>Period Chg: <b>${fmtSigned(v[0], 2, "%")}</b></div>
+                <div>Net Flow: <b>${fmtSigned(v[1], 2, " " + u)}</b></div>
+                <div>% of AUM: <b>${fmtSigned(v[5], 2, "%")}</b></div>
+                <div>Latest AUM: <b>${fmtNum(v[2], 1)} ${u}</b></div>
+              `;
+            }
             return `
               <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(p.name)} (${v[3]})</div>
               <div>行为象限：<b>${v[4]}</b></div>
               <div>区间涨跌：<b>${fmtSigned(v[0], 2, "%")}</b></div>
-              <div>净流向：<b>${fmtSigned(v[1], 2, " " + d.unit)}</b></div>
+              <div>净流向：<b>${fmtSigned(v[1], 2, " " + u)}</b></div>
               <div>占规模比：<b>${fmtSigned(v[5], 2, "%")}</b></div>
-              <div>最新规模：<b>${fmtNum(v[2], 1)} ${d.unit}</b></div>
+              <div>最新规模：<b>${fmtNum(v[2], 1)} ${u}</b></div>
             `;
           },
         },
         grid: { left: 56, right: 26, top: 28, bottom: 38 },
         xAxis: {
-          name: "涨跌幅 (%)",
+          name: en ? "Return (%)" : "涨跌幅 (%)",
           nameLocation: "middle",
           nameGap: 24,
           nameTextStyle: { color: "#8b98aa", fontSize: 11 },
@@ -858,17 +1039,17 @@
           axisLine: { lineStyle: { color: "#334155" } },
         },
         yAxis: {
-          name: `净流向 (${d.unit})`,
+          name: en ? `Net Flow (${u})` : `净流向 (${u})`,
           nameTextStyle: { color: "#8b98aa", fontSize: 11 },
           splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)" } },
           axisLabel: { color: "#8b98aa", fontSize: 11 },
           axisLine: { lineStyle: { color: "#334155" } },
         },
         graphic: [
-          { type: "text", right: 32, top: 32, style: { text: "主线共振 (价涨流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
-          { type: "text", left: 66, top: 32, style: { text: "逆势抄底 (价跌流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
-          { type: "text", right: 32, bottom: 48, style: { text: "逢高兑现 (价涨流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
-          { type: "text", left: 66, bottom: 48, style: { text: "资金撤离 (价跌流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", right: 32, top: 32, style: { text: en ? "Momentum Leaders (Up + Inflow)" : "主线共振 (价涨流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", left: 66, top: 32, style: { text: en ? "Dip Buying (Down + Inflow)" : "逆势抄底 (价跌流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", right: 32, bottom: 48, style: { text: en ? "Profit Taking (Up + Outflow)" : "逢高兑现 (价涨流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", left: 66, bottom: 48, style: { text: en ? "Capital Exit (Down + Outflow)" : "资金撤离 (价跌流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
         ],
         series: [
           {
@@ -899,16 +1080,22 @@
     const d = state.data;
     if (!d) return;
 
+    const en = isEn();
+    const u = trUnit(d.unit);
     const kw = state.search.trim().toLowerCase();
     let rows = (d.etfs || []).filter((item) => {
       if (state.categoryFilter === "broad" && item.category !== "broad") return false;
       if (state.categoryFilter === "sector_theme" && item.category !== "sector" && item.category !== "theme") return false;
       if (state.categoryFilter === "macro" && item.category !== "macro") return false;
       if (kw) {
+        const ename = trName(item.name, item.code).toLowerCase();
+        const ecluster = trName(item.cluster_name).toLowerCase();
         const hit =
           item.code.toLowerCase().includes(kw) ||
           item.name.toLowerCase().includes(kw) ||
-          item.cluster_name.toLowerCase().includes(kw);
+          item.cluster_name.toLowerCase().includes(kw) ||
+          ename.includes(kw) ||
+          ecluster.includes(kw);
         if (!hit) return false;
       }
       return true;
@@ -923,32 +1110,41 @@
       return state.sortDesc ? (vb || 0) - (va || 0) : (va || 0) - (vb || 0);
     });
 
-    const catLabelMap = {
-      broad: '<span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">宽基</span>',
-      sector: '<span class="badge-tag bg-violet-500/15 text-[#c4b5fd] border border-violet-400/35">行业</span>',
-      theme: '<span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35">题材</span>',
-      macro: '<span class="badge-tag bg-[#2a2e39] text-[#a8b5c7] border border-[#363c4e]">宏观</span>',
-    };
+    const catLabelMap = en
+      ? {
+          broad: '<span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">Broad</span>',
+          sector: '<span class="badge-tag bg-violet-500/15 text-[#c4b5fd] border border-violet-400/35">Sector</span>',
+          theme: '<span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35">Theme</span>',
+          macro: '<span class="badge-tag bg-[#2a2e39] text-[#a8b5c7] border border-[#363c4e]">Macro</span>',
+        }
+      : {
+          broad: '<span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">宽基</span>',
+          sector: '<span class="badge-tag bg-violet-500/15 text-[#c4b5fd] border border-violet-400/35">行业</span>',
+          theme: '<span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35">题材</span>',
+          macro: '<span class="badge-tag bg-[#2a2e39] text-[#a8b5c7] border border-[#363c4e]">宏观</span>',
+        };
 
     const tbody = document.getElementById("etf-table-body");
     tbody.innerHTML = rows
       .map((r) => {
         const flowCls = classForVal(r.net_flow, d.market);
         const pctCls = classForVal(r.period_pct_chg, d.market);
+        const dispName = trName(r.name, r.code);
+        const dispCluster = trName(r.cluster_name);
         return `
           <tr data-code="${escapeHtml(r.code)}">
             <td class="font-mono font-semibold text-[#2dd4bf]">${escapeHtml(r.code)}</td>
             <td>
-              <div class="font-medium text-white">${escapeHtml(r.name)}</div>
-              <div class="text-[11px] text-[#787b86]">${escapeHtml(r.cluster_name)}</div>
+              <div class="font-medium text-white">${escapeHtml(dispName)}</div>
+              <div class="text-[11px] text-[#787b86]">${escapeHtml(dispCluster)}</div>
             </td>
             <td>${catLabelMap[r.category] || r.category}</td>
             <td class="text-[#d8e1ea]">${fmtNum(r.latest_close, 3)}</td>
             <td class="font-semibold ${pctCls}">${fmtSigned(r.period_pct_chg, 2, "%")}</td>
-            <td class="font-bold ${flowCls}">${fmtSigned(r.net_flow, 2, " " + d.unit)}</td>
+            <td class="font-bold ${flowCls}">${fmtSigned(r.net_flow, 2, " " + u)}</td>
             <td class="${flowCls}">${fmtSigned(r.flow_pct_aum, 2, "%")}</td>
-            <td class="text-[#a8b5c7]">${fmtNum(r.latest_aum, 1)} ${d.unit}</td>
-            <td><span class="badge-tag bg-[#1c2030] text-[#d1d4dc] border border-[#2a2e39]">${escapeHtml(r.quadrant)}</span></td>
+            <td class="text-[#a8b5c7]">${fmtNum(r.latest_aum, 1)} ${u}</td>
+            <td><span class="badge-tag bg-[#1c2030] text-[#d1d4dc] border border-[#2a2e39]">${escapeHtml(trQuad(r.quadrant))}</span></td>
           </tr>
         `;
       })
@@ -971,7 +1167,11 @@
       renderRealtimeAll();
       if (force && state.rtData?.cooldown_throttled) {
         const waitSec = Math.max(1, Math.ceil(state.rtData.cooldown_remaining || 1));
-        showToast(`刷新过于频繁，已返回缓存数据（请在 ${waitSec} 秒后再强刷）`);
+        showToast(
+          isEn()
+            ? `Too many requests — returning cached snapshot (retry in ${waitSec}s)`
+            : `刷新过于频繁，已返回缓存数据（请在 ${waitSec} 秒后再强刷）`
+        );
       }
     } finally {
       if (icon) icon.textContent = "↻";
@@ -981,7 +1181,9 @@
   function updateHeroRealtimeStatusPill(sessionInfo) {
     const pill = document.getElementById("hero-rt-status-pill");
     if (!pill || !sessionInfo) return;
-    pill.textContent = sessionInfo.badge_text || "盘中实时";
+    const en = isEn();
+    const enSession = en && I18N ? I18N.buildEnglishSessionInfo(sessionInfo, state.market) : null;
+    pill.textContent = enSession ? enSession.badge_text : sessionInfo.badge_text || "盘中实时";
     if (sessionInfo.is_live) {
       pill.className = "badge-tag bg-[#089981]/20 text-[#5eead4] border border-[#089981]/50";
     } else if (sessionInfo.is_previous_day) {
@@ -1013,29 +1215,34 @@
     const chip = document.getElementById("rt-banner-date-chip");
     if (!banner || !sessionInfo) return;
 
-    title.textContent = sessionInfo.banner_title || "--";
-    desc.textContent = sessionInfo.banner_desc || "--";
-    chip.textContent = `数据所属交易日：${sessionInfo.data_date} (${sessionInfo.weekday})`;
+    const en = isEn();
+    const enSession = en && I18N ? I18N.buildEnglishSessionInfo(sessionInfo, state.market) : null;
+
+    title.textContent = enSession ? enSession.banner_title : sessionInfo.banner_title || "--";
+    desc.textContent = enSession ? enSession.banner_desc : sessionInfo.banner_desc || "--";
+    chip.textContent = enSession
+      ? enSession.chip_text
+      : `数据所属交易日：${sessionInfo.data_date} (${sessionInfo.weekday})`;
 
     if (sessionInfo.is_live) {
       banner.className = "session-banner session-banner-live";
       badge.className = "badge-tag bg-[#10b981]/25 text-[#6ee7b7] border border-[#10b981]/60 text-xs px-2.5 py-1";
-      badge.textContent = "● 盘中实时交易中";
+      badge.textContent = enSession ? enSession.banner_badge : "● 盘中实时交易中";
       chip.className = "text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#0b1018]/80 border border-[#10b981]/50 text-[#6ee7b7] tabular-nums whitespace-nowrap";
     } else if (sessionInfo.is_previous_day) {
       banner.className = "session-banner session-banner-prev";
       badge.className = "badge-tag bg-[#fbbf24]/25 text-[#fcd34d] border border-[#fbbf24]/60 text-xs px-2.5 py-1";
-      badge.textContent = "⏸ 非交易时段 · 上一交易日数据";
+      badge.textContent = enSession ? enSession.banner_badge : "⏸ 非交易时段 · 上一交易日数据";
       chip.className = "text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#0b1018]/80 border border-[#fbbf24]/55 text-[#fcd34d] tabular-nums whitespace-nowrap";
     } else {
       banner.className = "session-banner session-banner-closed";
       badge.className = "badge-tag bg-[#2dd4bf]/20 text-[#5eead4] border border-[#2dd4bf]/50 text-xs px-2.5 py-1";
-      badge.textContent = "⏹ 当期已收盘 · 收盘定格";
+      badge.textContent = enSession ? enSession.banner_badge : "⏹ 当期已收盘 · 收盘定格";
       chip.className = "text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#0b1018]/80 border border-[#2dd4bf]/45 text-[#5eead4] tabular-nums whitespace-nowrap";
     }
 
     document.querySelectorAll(".rt-date-tag").forEach((el) => {
-      el.textContent = sessionInfo.short_tag || "--";
+      el.textContent = enSession ? enSession.short_tag : sessionInfo.short_tag || "--";
       if (sessionInfo.is_previous_day) {
         el.className = "rt-date-tag badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/40";
       } else if (sessionInfo.is_live) {
@@ -1045,10 +1252,18 @@
       }
     });
 
-    if (!state.rtAutoRefresh) {
-      const autoLabel = document.getElementById("rt-auto-label");
-      if (autoLabel) {
-        autoLabel.textContent = sessionInfo.is_live ? "自动刷新: 关" : "休市定格中 (30s刷: 关)";
+    const autoLabel = document.getElementById("rt-auto-label");
+    if (autoLabel) {
+      if (state.rtAutoRefresh) {
+        autoLabel.textContent = en ? "Auto Refresh: 30s" : "自动刷新: 30s";
+      } else {
+        autoLabel.textContent = sessionInfo.is_live
+          ? en
+            ? "Auto Refresh: Off"
+            : "自动刷新: 关"
+          : en
+            ? "Closed (30s: Off)"
+            : "休市定格中 (30s刷: 关)";
       }
     }
     updateHeroRealtimeStatusPill(sessionInfo);
@@ -1058,11 +1273,13 @@
     const d = state.rtData;
     if (!d) return;
 
-    document.getElementById("lbl-rt-source").textContent = d.source || "--";
+    const en = isEn();
+    const u = trUnit(d.unit);
+    document.getElementById("lbl-rt-source").textContent = I18N ? I18N.translateSource(d.source, state.lang) : d.source || "--";
     document.getElementById("lbl-rt-time").textContent = d.quote_time || d.fetched_at || "--";
-    document.getElementById("rt-unit-1").textContent = d.unit;
-    document.getElementById("rt-unit-2").textContent = d.unit;
-    document.getElementById("rt-unit-3").textContent = d.unit;
+    document.getElementById("rt-unit-1").textContent = u;
+    document.getElementById("rt-unit-2").textContent = u;
+    document.getElementById("rt-unit-3").textContent = u;
     if (d.session) {
       renderSessionBanner(d.session);
     }
@@ -1075,7 +1292,7 @@
         return `
           <div class="card-panel px-3.5 py-3">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-[#d8e1ea]">${escapeHtml(idx.name)}</span>
+              <span class="font-semibold text-[#d8e1ea]">${escapeHtml(trName(idx.name, idx.code))}</span>
               <span class="text-[11px] text-[#787b86]">${escapeHtml(idx.code)}</span>
             </div>
             <div class="flex items-baseline justify-between mt-1.5 tabular-nums">
@@ -1091,34 +1308,57 @@
     const s = d.summary || {};
     const topInd = s.top_industry;
     if (topInd) {
-      document.getElementById("rt-kpi-ind-name").textContent = topInd.name;
+      document.getElementById("rt-kpi-ind-name").textContent = trName(topInd.name, topInd.code);
       const indFlowEl = document.getElementById("rt-kpi-ind-flow");
-      indFlowEl.textContent = `${fmtSigned(topInd.net_flow, 2, " " + d.unit)} (${fmtSigned(topInd.pct_chg, 2, "%")})`;
+      indFlowEl.textContent = `${fmtSigned(topInd.net_flow, 2, " " + u)} (${fmtSigned(topInd.pct_chg, 2, "%")})`;
       indFlowEl.className = `text-lg font-bold mt-0.5 tabular-nums ${classForVal(topInd.net_flow, d.market)}`;
-      document.getElementById("rt-kpi-ind-sub").textContent =
-        topInd.lead_stock ? `领涨股：${topInd.lead_stock} (${fmtSigned(topInd.lead_pct, 2, "%")})` : `成交额：${fmtNum(topInd.turnover, 1)} ${d.unit}`;
+      document.getElementById("rt-kpi-ind-sub").textContent = topInd.lead_stock
+        ? `${en ? "Leader: " : "领涨股："}${topInd.lead_stock} (${fmtSigned(topInd.lead_pct, 2, "%")})`
+        : `${en ? "Turnover: " : "成交额："}${fmtNum(topInd.turnover, 1)} ${u}`;
     }
 
     const topCon = s.top_concept;
     if (topCon) {
-      document.getElementById("rt-kpi-con-name").textContent = topCon.name;
+      document.getElementById("rt-kpi-con-name").textContent = trName(topCon.name, topCon.code);
       const conFlowEl = document.getElementById("rt-kpi-con-flow");
-      conFlowEl.textContent = `${fmtSigned(topCon.net_flow, 2, " " + d.unit)} (${fmtSigned(topCon.pct_chg, 2, "%")})`;
+      conFlowEl.textContent = `${fmtSigned(topCon.net_flow, 2, " " + u)} (${fmtSigned(topCon.pct_chg, 2, "%")})`;
       conFlowEl.className = `text-lg font-bold mt-0.5 tabular-nums ${classForVal(topCon.net_flow, d.market)}`;
-      document.getElementById("rt-kpi-con-sub").textContent =
-        topCon.lead_stock ? `领涨股：${topCon.lead_stock} (${fmtSigned(topCon.lead_pct, 2, "%")})` : `成交额：${fmtNum(topCon.turnover, 1)} ${d.unit}`;
+      document.getElementById("rt-kpi-con-sub").textContent = topCon.lead_stock
+        ? `${en ? "Leader: " : "领涨股："}${topCon.lead_stock} (${fmtSigned(topCon.lead_pct, 2, "%")})`
+        : `${en ? "Turnover: " : "成交额："}${fmtNum(topCon.turnover, 1)} ${u}`;
     }
 
     const elRtBroad = document.getElementById("rt-kpi-broad-flow");
-    elRtBroad.textContent = fmtSigned(s.total_broad_active_flow, 2, ` ${d.unit}`);
+    elRtBroad.textContent = fmtSigned(s.total_broad_active_flow, 2, ` ${u}`);
     elRtBroad.className = `text-2xl font-bold mt-1.5 tabular-nums ${classForVal(s.total_broad_active_flow, d.market)}`;
-    document.getElementById("rt-kpi-etf-total").textContent =
-      `全监控池 ETF 盘中主动流向合计：${fmtSigned(s.total_etf_active_flow, 2, " " + d.unit)}`;
+    document.getElementById("rt-kpi-etf-total").textContent = en
+      ? `All Watchlist ETFs Active Flow: ${fmtSigned(s.total_etf_active_flow, 2, " " + u)}`
+      : `全监控池 ETF 盘中主动流向合计：${fmtSigned(s.total_etf_active_flow, 2, " " + u)}`;
 
     document.getElementById("rt-kpi-ind-breadth").textContent = `${s.industry_in_count || 0}/${s.industry_total || 0}`;
     document.getElementById("rt-kpi-con-breadth").textContent = `${s.concept_in_count || 0}/${s.concept_total || 0}`;
 
     renderInsights(d, "rt-insights-grid", "text-[#fcd34d]");
+
+    const formatSecTip = (x, unitLabel) => {
+      const nm = trName(x.name, x.code);
+      if (en) {
+        return `
+          <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)}</div>
+          <div>Change: <b>${fmtSigned(x.pct_chg, 2, "%")}</b></div>
+          <div>Net Flow: <b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (Ratio ${fmtSigned(x.net_ratio, 2, "%")})</div>
+          <div>In / Out: ${fmtNum(x.inflow, 2)} / ${fmtNum(x.outflow, 2)} ${unitLabel}</div>
+          <div>Leader: ${escapeHtml(x.lead_stock || "--")} (${fmtSigned(x.lead_pct, 2, "%")})</div>
+        `;
+      }
+      return `
+        <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)}</div>
+        <div>涨跌幅：<b>${fmtSigned(x.pct_chg, 2, "%")}</b></div>
+        <div>主力净额：<b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
+        <div>流入 / 流出：${fmtNum(x.inflow, 2)} / ${fmtNum(x.outflow, 2)} ${unitLabel}</div>
+        <div>领涨股：${escapeHtml(x.lead_stock || "--")} (${fmtSigned(x.lead_pct, 2, "%")})</div>
+      `;
+    };
 
     // Realtime Charts (Top 20 industries & concepts, 20 ETFs)
     renderHorizontalFlowChart(
@@ -1127,13 +1367,7 @@
       d.industries || [],
       d.unit,
       d.market,
-      (x, unit) => `
-        <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(x.name)}</div>
-        <div>涨跌幅：<b>${fmtSigned(x.pct_chg, 2, "%")}</b></div>
-        <div>主力净额：<b>${fmtSigned(x.net_flow, 2, " " + unit)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
-        <div>流入 / 流出：${fmtNum(x.inflow, 2)} / ${fmtNum(x.outflow, 2)} ${unit}</div>
-        <div>领涨股：${escapeHtml(x.lead_stock || "--")} (${fmtSigned(x.lead_pct, 2, "%")})</div>
-      `,
+      formatSecTip,
       state.rtIndRankMode,
       20
     );
@@ -1144,13 +1378,7 @@
       d.concepts || [],
       d.unit,
       d.market,
-      (x, unit) => `
-        <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(x.name)}</div>
-        <div>涨跌幅：<b>${fmtSigned(x.pct_chg, 2, "%")}</b></div>
-        <div>主力净额：<b>${fmtSigned(x.net_flow, 2, " " + unit)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
-        <div>流入 / 流出：${fmtNum(x.inflow, 2)} / ${fmtNum(x.outflow, 2)} ${unit}</div>
-        <div>领涨股：${escapeHtml(x.lead_stock || "--")} (${fmtSigned(x.lead_pct, 2, "%")})</div>
-      `,
+      formatSecTip,
       state.rtConRankMode,
       20
     );
@@ -1160,8 +1388,13 @@
     const etfSubEl = document.getElementById("rt-etf-rank-sub");
     if (etfSubEl) {
       const etfCnt = (d.etfs || []).length;
-      const mktTxt = d.market === "CN" ? "A股" : "美股";
-      etfSubEl.textContent = `监控池默认涵盖本站 ${mktTxt} 核心宽基、行业/题材及宏观锚共 ${etfCnt} 只 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前10 + 净流出前10）`;
+      if (en) {
+        const mktTxt = d.market === "CN" ? "China A-Share" : "US";
+        etfSubEl.textContent = `Tracking ${etfCnt} ${mktTxt} broad, sector, theme & macro ETFs by intraday active buying / MFM pressure (Top 10 inflow + Top 10 outflow)`;
+      } else {
+        const mktTxt = d.market === "CN" ? "A股" : "美股";
+        etfSubEl.textContent = `监控池默认涵盖本站 ${mktTxt} 核心宽基、行业/题材及宏观锚共 ${etfCnt} 只 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前10 + 净流出前10）`;
+      }
     }
 
     renderHorizontalFlowChart(
@@ -1170,13 +1403,25 @@
       d.etfs || [],
       d.unit,
       d.market,
-      (x, unit) => `
-        <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(x.name)} (${x.code})</div>
-        <div>最新价：<b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
-        <div>盘中主动净买：<b>${fmtSigned(x.net_flow, 2, " " + unit)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
-        <div>实时成交额：${fmtNum(x.turnover, 2)} ${unit} · 量比：${fmtNum(x.vol_ratio, 2)}</div>
-        <div>IOPV 折溢价：${fmtSigned(x.discount_pct, 2, "%")}</div>
-      `,
+      (x, unitLabel) => {
+        const nm = trName(x.name, x.code);
+        if (en) {
+          return `
+            <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)} (${x.code})</div>
+            <div>Last Price: <b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
+            <div>Active Net Flow: <b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (${fmtSigned(x.net_ratio, 2, "%")})</div>
+            <div>Turnover: ${fmtNum(x.turnover, 2)} ${unitLabel} · Vol Ratio: ${fmtNum(x.vol_ratio, 2)}</div>
+            <div>IOPV Prem/Disc: ${fmtSigned(x.discount_pct, 2, "%")}</div>
+          `;
+        }
+        return `
+          <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)} (${x.code})</div>
+          <div>最新价：<b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
+          <div>盘中主动净买：<b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
+          <div>实时成交额：${fmtNum(x.turnover, 2)} ${unitLabel} · 量比：${fmtNum(x.vol_ratio, 2)}</div>
+          <div>IOPV 折溢价：${fmtSigned(x.discount_pct, 2, "%")}</div>
+        `;
+      },
       "split",
       20
     );
@@ -1185,20 +1430,31 @@
   }
 
   function renderRtQuadrantChart(d) {
+    const en = isEn();
+    const u = trUnit(d.unit);
     const isIndustry = state.rtQDim !== "concepts";
-    const kindLabel = isIndustry ? "行业" : "题材";
+    const kindLabel = isIndustry ? (en ? "Sector" : "行业") : en ? "Theme" : "题材";
     const sourceList = isIndustry ? d.industries || [] : d.concepts || [];
     const pts = sourceList.map((x) => ({ ...x, kind: kindLabel }));
 
     const qTitleEl = document.getElementById("rt-quadrant-title");
     const qSubEl = document.getElementById("rt-quadrant-sub");
     if (qTitleEl && qSubEl) {
-      qTitleEl.textContent = isIndustry
-        ? "【分行业】涨跌幅与资金流四象限轮动矩阵"
-        : "【分题材 / 概念】涨跌幅与资金流四象限轮动矩阵";
-      qSubEl.textContent = isIndustry
-        ? `当前覆盖 ${pts.length} 个行业板块 · 独立统计行业四象限轮动，无概念题材重叠累加干扰`
-        : `当前覆盖 ${pts.length} 个概念题材 · 独立对比热门题材日内主线共振与筹码派发`;
+      if (en) {
+        qTitleEl.textContent = isIndustry
+          ? "[Sectors] Intraday Change vs Money Flow 4-Quadrant Matrix"
+          : "[Themes] Intraday Change vs Money Flow 4-Quadrant Matrix";
+        qSubEl.textContent = isIndustry
+          ? `Tracking ${pts.length} sectors independently to prevent overlapping thematic double-counting`
+          : `Tracking ${pts.length} active market themes across intraday leadership and profit-taking`;
+      } else {
+        qTitleEl.textContent = isIndustry
+          ? "【分行业】涨跌幅与资金流四象限轮动矩阵"
+          : "【分题材 / 概念】涨跌幅与资金流四象限轮动矩阵";
+        qSubEl.textContent = isIndustry
+          ? `当前覆盖 ${pts.length} 个行业板块 · 独立统计行业四象限轮动，无概念题材重叠累加干扰`
+          : `当前覆盖 ${pts.length} 个概念题材 · 独立对比热门题材日内主线共振与筹码派发`;
+      }
     }
 
     renderQuadrantMatrix("rt-quadrant-matrix", pts, d.unit, d.market, {
@@ -1227,8 +1483,8 @@
     const maxTurn = Math.max(...scatterPts.map((x) => x.turnover || 1), 1);
 
     const scatterData = scatterPts.map((x) => ({
-      name: x.name,
-      value: [x.pct_chg, x.net_flow, x.turnover, x.kind, x.quadrant, x.net_ratio],
+      name: trName(x.name, x.code),
+      value: [x.pct_chg, x.net_flow, x.turnover, x.kind, trQuad(x.quadrant), x.net_ratio],
       symbol: isIndustry ? "circle" : "diamond",
       symbolSize: Math.max(10, Math.min(30, 10 + Math.sqrt((x.turnover || 1) / maxTurn) * 20)),
       itemStyle: {
@@ -1248,18 +1504,27 @@
           textStyle: { color: "#d8e1ea", fontSize: 12 },
           formatter: (p) => {
             const v = p.value;
+            if (en) {
+              return `
+                <div style="font-weight:600;margin-bottom:4px;">[${v[3]}] ${escapeHtml(p.name)}</div>
+                <div>Quadrant: <b>${escapeHtml(v[4])}</b></div>
+                <div>Change: <b>${fmtSigned(v[0], 2, "%")}</b></div>
+                <div>Net Flow: <b>${fmtSigned(v[1], 2, " " + u)}</b> (${fmtSigned(v[5], 2, "%")})</div>
+                <div>Turnover: <b>${fmtNum(v[2], 1)} ${u}</b></div>
+              `;
+            }
             return `
               <div style="font-weight:600;margin-bottom:4px;">[${v[3]}] ${escapeHtml(p.name)}</div>
               <div>象限：<b>${v[4]}</b></div>
               <div>涨跌幅：<b>${fmtSigned(v[0], 2, "%")}</b></div>
-              <div>实时净额：<b>${fmtSigned(v[1], 2, " " + d.unit)}</b> (净占比 ${fmtSigned(v[5], 2, "%")})</div>
-              <div>总成交/资金：<b>${fmtNum(v[2], 1)} ${d.unit}</b></div>
+              <div>实时净额：<b>${fmtSigned(v[1], 2, " " + u)}</b> (净占比 ${fmtSigned(v[5], 2, "%")})</div>
+              <div>总成交/资金：<b>${fmtNum(v[2], 1)} ${u}</b></div>
             `;
           },
         },
         grid: { left: 56, right: 26, top: 28, bottom: 38 },
         xAxis: {
-          name: "实时涨跌幅 (%)",
+          name: en ? "Intraday Chg (%)" : "实时涨跌幅 (%)",
           nameLocation: "middle",
           nameGap: 24,
           nameTextStyle: { color: "#8b98aa", fontSize: 11 },
@@ -1268,17 +1533,17 @@
           axisLine: { lineStyle: { color: "#334155" } },
         },
         yAxis: {
-          name: `净流向 (${d.unit})`,
+          name: en ? `Net Flow (${u})` : `净流向 (${u})`,
           nameTextStyle: { color: "#8b98aa", fontSize: 11 },
           splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)" } },
           axisLabel: { color: "#8b98aa", fontSize: 11 },
           axisLine: { lineStyle: { color: "#334155" } },
         },
         graphic: [
-          { type: "text", right: 32, top: 32, style: { text: "主线共振 (价涨流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
-          { type: "text", left: 66, top: 32, style: { text: "逆势抄底 (价跌流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
-          { type: "text", right: 32, bottom: 48, style: { text: "逢高兑现 (价涨流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
-          { type: "text", left: 66, bottom: 48, style: { text: "资金撤离 (价跌流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", right: 32, top: 32, style: { text: en ? "Momentum Leaders (Up + Inflow)" : "主线共振 (价涨流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", left: 66, top: 32, style: { text: en ? "Dip Buying (Down + Inflow)" : "逆势抄底 (价跌流入)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", right: 32, bottom: 48, style: { text: en ? "Profit Taking (Up + Outflow)" : "逢高兑现 (价涨流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
+          { type: "text", left: 66, bottom: 48, style: { text: en ? "Capital Exit (Down + Outflow)" : "资金撤离 (价跌流出)", fill: "rgba(216,225,234,0.28)", font: "bold 11px sans-serif" } },
         ],
         series: [
           {
@@ -1309,12 +1574,30 @@
     const d = state.rtData;
     if (!d) return;
 
+    const en = isEn();
+    const u = trUnit(d.unit);
     const thead = document.getElementById("rt-table-head");
     const tbody = document.getElementById("rt-table-body");
     const kw = state.rtSearch.trim().toLowerCase();
 
     if (state.rtTab === "etfs") {
-      thead.innerHTML = `
+      thead.innerHTML = en
+        ? `
+        <tr>
+          <th data-rtsort="code">Ticker</th>
+          <th data-rtsort="name">ETF Name / Cluster</th>
+          <th data-rtsort="category">Type</th>
+          <th data-rtsort="price">Last Price</th>
+          <th data-rtsort="pct_chg">Change</th>
+          <th data-rtsort="net_flow">Active Net Flow</th>
+          <th data-rtsort="net_ratio">Flow Ratio</th>
+          <th data-rtsort="turnover">Turnover</th>
+          <th data-rtsort="vol_ratio">Vol Ratio</th>
+          <th data-rtsort="discount_pct">IOPV Prem/Disc</th>
+          <th data-rtsort="quadrant">Quadrant</th>
+        </tr>
+      `
+        : `
         <tr>
           <th data-rtsort="code">代码</th>
           <th data-rtsort="name">ETF名称 / 所属簇</th>
@@ -1330,7 +1613,22 @@
         </tr>
       `;
     } else {
-      thead.innerHTML = `
+      thead.innerHTML = en
+        ? `
+        <tr>
+          <th data-rtsort="code">Code</th>
+          <th data-rtsort="name">${state.rtTab === "industries" ? "Sector" : "Theme / Concept"}</th>
+          <th data-rtsort="company_count">Constituents</th>
+          <th data-rtsort="pct_chg">Change</th>
+          <th data-rtsort="net_flow">Net Flow</th>
+          <th data-rtsort="net_ratio">Flow Ratio</th>
+          <th data-rtsort="inflow">Inflow</th>
+          <th data-rtsort="outflow">Outflow</th>
+          <th data-rtsort="lead_stock">Top Mover</th>
+          <th data-rtsort="quadrant">Quadrant</th>
+        </tr>
+      `
+        : `
         <tr>
           <th data-rtsort="code">代码/标识</th>
           <th data-rtsort="name">${state.rtTab === "industries" ? "行业板块" : "概念题材"}</th>
@@ -1355,11 +1653,15 @@
 
     let rows = sourceRows.filter((item) => {
       if (!kw) return true;
+      const ename = trName(item.name, item.code).toLowerCase();
+      const ecluster = trName(item.cluster_name).toLowerCase();
       return (
         String(item.code || "").toLowerCase().includes(kw) ||
         String(item.name || "").toLowerCase().includes(kw) ||
         String(item.lead_stock || "").toLowerCase().includes(kw) ||
-        String(item.cluster_name || "").toLowerCase().includes(kw)
+        String(item.cluster_name || "").toLowerCase().includes(kw) ||
+        ename.includes(kw) ||
+        ecluster.includes(kw)
       );
     });
 
@@ -1372,12 +1674,19 @@
       return state.rtSortDesc ? (vb || 0) - (va || 0) : (va || 0) - (vb || 0);
     });
 
-    const catLabelMap = {
-      broad: '<span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">宽基</span>',
-      sector: '<span class="badge-tag bg-violet-500/15 text-[#c4b5fd] border border-violet-400/35">行业</span>',
-      theme: '<span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35">题材</span>',
-      macro: '<span class="badge-tag bg-[#2a2e39] text-[#a8b5c7] border border-[#363c4e]">宏观</span>',
-    };
+    const catLabelMap = en
+      ? {
+          broad: '<span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">Broad</span>',
+          sector: '<span class="badge-tag bg-violet-500/15 text-[#c4b5fd] border border-violet-400/35">Sector</span>',
+          theme: '<span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35">Theme</span>',
+          macro: '<span class="badge-tag bg-[#2a2e39] text-[#a8b5c7] border border-[#363c4e]">Macro</span>',
+        }
+      : {
+          broad: '<span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">宽基</span>',
+          sector: '<span class="badge-tag bg-violet-500/15 text-[#c4b5fd] border border-violet-400/35">行业</span>',
+          theme: '<span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35">题材</span>',
+          macro: '<span class="badge-tag bg-[#2a2e39] text-[#a8b5c7] border border-[#363c4e]">宏观</span>',
+        };
 
     if (state.rtTab === "etfs") {
       tbody.innerHTML = rows
@@ -1388,18 +1697,18 @@
             <tr data-code="${escapeHtml(r.code)}">
               <td class="font-mono font-semibold text-[#2dd4bf]">${escapeHtml(r.code)}</td>
               <td>
-                <div class="font-medium text-white">${escapeHtml(r.name)}</div>
-                <div class="text-[11px] text-[#787b86]">${escapeHtml(r.cluster_name)}</div>
+                <div class="font-medium text-white">${escapeHtml(trName(r.name, r.code))}</div>
+                <div class="text-[11px] text-[#787b86]">${escapeHtml(trName(r.cluster_name))}</div>
               </td>
               <td>${catLabelMap[r.category] || r.category}</td>
               <td class="text-[#d8e1ea]">${fmtNum(r.price, 3)}</td>
               <td class="font-semibold ${pctCls}">${fmtSigned(r.pct_chg, 2, "%")}</td>
-              <td class="font-bold ${flowCls}">${fmtSigned(r.net_flow, 2, " " + d.unit)}</td>
+              <td class="font-bold ${flowCls}">${fmtSigned(r.net_flow, 2, " " + u)}</td>
               <td class="${flowCls}">${fmtSigned(r.net_ratio, 2, "%")}</td>
-              <td class="text-[#a8b5c7]">${fmtNum(r.turnover, 2)} ${d.unit}</td>
+              <td class="text-[#a8b5c7]">${fmtNum(r.turnover, 2)} ${u}</td>
               <td class="text-[#d8e1ea]">${fmtNum(r.vol_ratio, 2)}</td>
               <td class="text-[#a8b5c7]">${fmtSigned(r.discount_pct, 2, "%")}</td>
-              <td><span class="badge-tag bg-[#1c2030] text-[#d1d4dc] border border-[#2a2e39]">${escapeHtml(r.quadrant)}</span></td>
+              <td><span class="badge-tag bg-[#1c2030] text-[#d1d4dc] border border-[#2a2e39]">${escapeHtml(trQuad(r.quadrant))}</span></td>
             </tr>
           `;
         })
@@ -1417,18 +1726,18 @@
           return `
             <tr>
               <td class="font-mono text-[#8b98aa] text-xs">${escapeHtml(r.code)}</td>
-              <td class="font-semibold text-white">${escapeHtml(r.name)}</td>
+              <td class="font-semibold text-white">${escapeHtml(trName(r.name, r.code))}</td>
               <td class="text-[#a8b5c7]">${r.company_count || "--"}</td>
               <td class="font-semibold ${pctCls}">${fmtSigned(r.pct_chg, 2, "%")}</td>
-              <td class="font-bold ${flowCls}">${fmtSigned(r.net_flow, 2, " " + d.unit)}</td>
+              <td class="font-bold ${flowCls}">${fmtSigned(r.net_flow, 2, " " + u)}</td>
               <td class="${flowCls}">${fmtSigned(r.net_ratio, 2, "%")}</td>
-              <td class="text-[#d8e1ea]">${fmtNum(r.inflow, 2)} ${d.unit}</td>
-              <td class="text-[#a8b5c7]">${fmtNum(r.outflow, 2)} ${d.unit}</td>
+              <td class="text-[#d8e1ea]">${fmtNum(r.inflow, 2)} ${u}</td>
+              <td class="text-[#a8b5c7]">${fmtNum(r.outflow, 2)} ${u}</td>
               <td>
                 <span class="text-white">${escapeHtml(r.lead_stock || "--")}</span>
                 <span class="text-xs font-semibold ml-1 ${leadCls}">${fmtSigned(r.lead_pct, 2, "%")}</span>
               </td>
-              <td><span class="badge-tag bg-[#1c2030] text-[#d1d4dc] border border-[#2a2e39]">${escapeHtml(r.quadrant)}</span></td>
+              <td><span class="badge-tag bg-[#1c2030] text-[#d1d4dc] border border-[#2a2e39]">${escapeHtml(trQuad(r.quadrant))}</span></td>
             </tr>
           `;
         })
@@ -1449,30 +1758,37 @@
     });
   }
 
-  function switchViewMode(view) {
-    state.viewMode = view;
+  function updateModeCardPills() {
+    const en = isEn();
+    const activeTxt = en ? "● Active View" : "● 当前视图";
+    const switchTxt = en ? "Switch View" : "点击切换";
     document.querySelectorAll("#view-mode-switch .mode-hero-card").forEach((card) => {
       card.classList.remove("active-teal", "active-gold");
       const pill = card.querySelector(".mode-state-pill");
-      if (card.dataset.view === view) {
-        if (view === "realtime") {
+      if (card.dataset.view === state.viewMode) {
+        if (state.viewMode === "realtime") {
           card.classList.add("active-gold");
           if (pill) {
-            pill.textContent = "● 当前视图";
+            pill.textContent = activeTxt;
             pill.className = "mode-state-pill badge-tag bg-[#fbbf24]/20 text-[#fcd34d] border border-[#fbbf24]/50";
           }
         } else {
           card.classList.add("active-teal");
           if (pill) {
-            pill.textContent = "● 当前视图";
+            pill.textContent = activeTxt;
             pill.className = "mode-state-pill badge-tag bg-[#2dd4bf]/20 text-[#5eead4] border border-[#2dd4bf]/50";
           }
         }
       } else if (pill) {
-        pill.textContent = "点击切换";
+        pill.textContent = switchTxt;
         pill.className = "mode-state-pill badge-tag bg-[#263244] text-[#8b98aa] border border-[#334155]";
       }
     });
+  }
+
+  function switchViewMode(view) {
+    state.viewMode = view;
+    updateModeCardPills();
 
     const postEl = document.getElementById("view-postmarket");
     const rtEl = document.getElementById("view-realtime");
@@ -1510,6 +1826,48 @@
     }
   }
 
+  function setLanguage(lang) {
+    state.lang = lang === "en" ? "en" : "zh";
+    try {
+      localStorage.setItem("rooftop_lang", state.lang);
+    } catch {
+      // Ignore storage errors
+    }
+    document.querySelectorAll("#lang-switch .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === state.lang);
+    });
+
+    // Update browser path between / and /en/ cleanly while preserving market/period/view params
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("lang");
+      const targetPath = state.lang === "en" ? "/en/" : "/";
+      if (u.pathname !== targetPath) {
+        window.history.replaceState({}, "", `${targetPath}${u.search}${u.hash}`);
+      }
+    } catch {
+      // Ignore history API errors
+    }
+
+    if (I18N) {
+      I18N.applyStaticTranslations(state.lang);
+    }
+    updateModeCardPills();
+
+    if (state.data) renderAll();
+    if (state.rtData) {
+      if (state.viewMode === "realtime") {
+        renderRealtimeAll();
+      } else if (state.rtData.session) {
+        updateHeroRealtimeStatusPill(state.rtData.session);
+      }
+    }
+    const detailModal = document.getElementById("modal-detail");
+    if (detailModal && detailModal.classList.contains("open") && state.detailPayload) {
+      renderDetailPayload(state.detailPayload);
+    }
+  }
+
   function setColorScheme(scheme) {
     state.colorScheme = scheme === "green-up" ? "green-up" : "red-up";
     try {
@@ -1537,11 +1895,16 @@
   function renderDetailPayload(payload) {
     const meta = payload.meta;
     const hist = payload.history || [];
-    const unit = (meta.market || state.market) === "CN" ? "亿元" : "百万美元";
+    const en = isEn();
+    const rawUnit = (meta.market || state.market) === "CN" ? "亿元" : "百万美元";
+    const unit = trUnit(rawUnit);
+    const dispName = trName(meta.name, meta.code);
+    const dispCluster = trName(meta.cluster_name);
 
-    document.getElementById("detail-title").textContent = `${meta.name} (${meta.code})`;
-    document.getElementById("detail-sub").textContent =
-      `所属簇：${meta.cluster_name} · 交易所：${meta.exchange} · 最新规模：${fmtNum(meta.latest_aum, 2)} ${unit}`;
+    document.getElementById("detail-title").textContent = `${dispName} (${meta.code})`;
+    document.getElementById("detail-sub").textContent = en
+      ? `Cluster: ${dispCluster} · Exchange: ${meta.exchange} · Latest AUM: ${fmtNum(meta.latest_aum, 2)} ${unit}`
+      : `所属簇：${dispCluster} · 交易所：${meta.exchange} · 最新规模：${fmtNum(meta.latest_aum, 2)} ${unit}`;
 
     const chart = getOrInitChart("detail", "chart-detail");
     if (!chart) return;
@@ -1552,6 +1915,8 @@
       value: x.net_flow,
       itemStyle: { color: colorForVal(x.net_flow || 0, state.market) },
     }));
+    const flowLabel = en ? "Daily Net Flow" : "每日净流入";
+    const closeLabel = en ? "Close Price" : "收盘价";
 
     chart.resize();
     chart.setOption(
@@ -1563,7 +1928,7 @@
           textStyle: { color: "#d8e1ea", fontSize: 12 },
         },
         legend: {
-          data: ["每日净流入", "收盘价"],
+          data: [flowLabel, closeLabel],
           textStyle: { color: "#8b98aa", fontSize: 11 },
         },
         grid: { left: 54, right: 54, top: 34, bottom: 28 },
@@ -1581,7 +1946,7 @@
           },
           {
             type: "value",
-            name: "价格",
+            name: en ? "Price" : "价格",
             scale: true,
             splitLine: { show: false },
             axisLabel: { color: "#8b98aa", fontSize: 11 },
@@ -1589,13 +1954,13 @@
         ],
         series: [
           {
-            name: "每日净流入",
+            name: flowLabel,
             type: "bar",
             data: flows,
             barMaxWidth: 12,
           },
           {
-            name: "收盘价",
+            name: closeLabel,
             type: "line",
             yAxisIndex: 1,
             data: closes,
@@ -1619,6 +1984,11 @@
   }
 
   function wireEvents() {
+    document.querySelectorAll("#lang-switch .seg-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.lang === state.lang);
+      btn.addEventListener("click", () => setLanguage(btn.dataset.lang));
+    });
+
     document.querySelectorAll(".color-scheme-group .seg-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.scheme === state.colorScheme);
       btn.addEventListener("click", () => setColorScheme(btn.dataset.scheme));
@@ -1678,7 +2048,7 @@
       const btn = document.getElementById("btn-rt-auto");
       if (state.rtAutoRefresh) {
         dot.className = "w-2 h-2 rounded-full bg-[#2dd4bf] animate-pulse";
-        label.textContent = "自动刷新: 30s";
+        label.textContent = isEn() ? "Auto Refresh: 30s" : "自动刷新: 30s";
         btn.classList.add("border-[#2dd4bf]");
         state.rtTimer = setInterval(() => {
           if (state.viewMode === "realtime") {
@@ -1688,7 +2058,13 @@
       } else {
         dot.className = "w-2 h-2 rounded-full bg-[#787b86]";
         const isLive = state.rtData?.session?.is_live;
-        label.textContent = isLive ? "自动刷新: 关" : "休市定格中 (30s刷: 关)";
+        label.textContent = isLive
+          ? isEn()
+            ? "Auto Refresh: Off"
+            : "自动刷新: 关"
+          : isEn()
+            ? "Closed (30s: Off)"
+            : "休市定格中 (30s刷: 关)";
         btn.classList.remove("border-[#2dd4bf]");
         if (state.rtTimer) {
           clearInterval(state.rtTimer);
@@ -1809,12 +2185,12 @@
       const btn = document.getElementById("btn-submit-add");
       const token = ensureAdminToken(false);
       if (token === null) {
-        msgEl.textContent = "已取消：添加标的需要提供管理员口令";
+        msgEl.textContent = isEn() ? "Cancelled: admin token required to add ETFs" : "已取消：添加标的需要提供管理员口令";
         msgEl.classList.remove("hidden");
         return;
       }
       btn.disabled = true;
-      btn.textContent = "拉取历史数据中...";
+      btn.textContent = isEn() ? "Fetching history..." : "拉取历史数据中...";
       msgEl.classList.add("hidden");
 
       try {
@@ -1838,12 +2214,13 @@
         if (res.status === 401) {
           clearAdminToken();
           state.adminProtected = true;
-          msgEl.textContent = data.detail || "管理员口令错误或未提供，请重新提交并输入正确口令";
+          msgEl.textContent =
+            data.detail || (isEn() ? "Invalid or missing admin token" : "管理员口令错误或未提供，请重新提交并输入正确口令");
           msgEl.classList.remove("hidden");
           return;
         }
         if (!res.ok) {
-          msgEl.textContent = data.detail || "添加失败";
+          msgEl.textContent = data.detail || (isEn() ? "Failed to add ETF" : "添加失败");
           msgEl.classList.remove("hidden");
         } else {
           document.getElementById("modal-add").classList.remove("open");
@@ -1851,18 +2228,18 @@
           setGlobalMarket(payload.market);
         }
       } catch (err) {
-        msgEl.textContent = "请求异常: " + err.message;
+        msgEl.textContent = (isEn() ? "Request error: " : "请求异常: ") + err.message;
         msgEl.classList.remove("hidden");
       } finally {
         btn.disabled = false;
-        btn.textContent = "添加并拉取历史数据";
+        btn.textContent = isEn() ? "Add & Fetch History" : "添加并拉取历史数据";
       }
     });
 
     // Report viewer modal
     document.getElementById("btn-report").addEventListener("click", async () => {
       document.getElementById("modal-report").classList.add("open");
-      document.getElementById("report-content").textContent = "加载中...";
+      document.getElementById("report-content").textContent = isEn() ? "Loading..." : "加载中...";
       const res = await fetch("/api/v1/etf-flow/report");
       const data = await res.json();
       document.getElementById("report-content").textContent = data.content || "";
@@ -1872,7 +2249,7 @@
     document.getElementById("btn-sync").addEventListener("click", async () => {
       const token = ensureAdminToken(false);
       if (token === null) {
-        showToast("已取消：手动同步需要管理员口令", true);
+        showToast(isEn() ? "Cancelled: admin token required for manual sync" : "已取消：手动同步需要管理员口令", true);
         return;
       }
       const btn = document.getElementById("btn-sync");
@@ -1880,7 +2257,7 @@
       const label = document.getElementById("sync-label");
       btn.disabled = true;
       icon.innerHTML = '<span class="spinner"></span>';
-      label.textContent = "同步中...";
+      label.textContent = isEn() ? "Syncing..." : "同步中...";
       try {
         const headers = { "Content-Type": "application/json" };
         if (token) headers["X-Admin-Token"] = token;
@@ -1893,7 +2270,10 @@
         if (res.status === 401) {
           clearAdminToken();
           state.adminProtected = true;
-          showToast(data.detail || "管理员口令错误或未提供，请重新点击并输入正确口令", true);
+          showToast(
+            data.detail || (isEn() ? "Invalid or missing admin token" : "管理员口令错误或未提供，请重新点击并输入正确口令"),
+            true
+          );
           return;
         }
         if (!res.ok) {
@@ -1902,13 +2282,17 @@
         await loadDashboard();
         const cnDate = data?.results?.CN?.latest_flow_date || "--";
         const usDate = data?.results?.US?.latest_flow_date || "--";
-        showToast(`数据同步完成！A股份额结算至 ${cnDate}，美股资金流结算至 ${usDate}`);
+        showToast(
+          isEn()
+            ? `Sync complete! CN settled ${cnDate}, US settled ${usDate}`
+            : `数据同步完成！A股份额结算至 ${cnDate}，美股资金流结算至 ${usDate}`
+        );
       } catch (err) {
-        showToast(`同步失败：${err.message}`, true);
+        showToast(`${isEn() ? "Sync failed: " : "同步失败："}${err.message}`, true);
       } finally {
         btn.disabled = false;
         icon.textContent = "↻";
-        label.textContent = "同步数据";
+        label.textContent = isEn() ? "Sync Data" : "同步数据";
       }
     });
 
@@ -1945,7 +2329,11 @@
             await loadDashboard();
             const cnDate = st2?.CN?.latest_flow_date || "--";
             const usDate = st2?.US?.latest_flow_date || "--";
-            showToast(`后台已自动完成盘后更新：A股份额至 ${cnDate}，美股资金流至 ${usDate}`);
+            showToast(
+              isEn()
+                ? `Background update complete: CN ${cnDate}, US ${usDate}`
+                : `后台已自动完成盘后更新：A股份额至 ${cnDate}，美股资金流至 ${usDate}`
+            );
           } else {
             checkSyncStatusAndRefresh();
           }
@@ -1963,10 +2351,11 @@
     const qMarket = (params.get("market") || "").toUpperCase();
     if (qMarket === "CN" || qMarket === "US") {
       state.market = qMarket;
-      document.querySelectorAll(".market-switch-group .seg-btn").forEach((b) => {
-        b.classList.toggle("active", b.dataset.market === qMarket);
-      });
     }
+    document.querySelectorAll(".market-switch-group .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.market === state.market);
+    });
+
     const qPeriod = (params.get("period") || "").toLowerCase();
     if (["1d", "5d", "20d", "60d"].includes(qPeriod)) {
       state.period = qPeriod;
@@ -1983,6 +2372,10 @@
   }
 
   wireEvents();
+  if (I18N) {
+    I18N.applyStaticTranslations(state.lang);
+  }
+  updateModeCardPills();
   loadHealthInfo();
   const openedRealtime = applyInitialUrlParams();
   if (!openedRealtime) {

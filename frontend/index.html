@@ -3,15 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- SEO_HEAD_START -->
   <title>天台ETF资金流 (Rooftop ETF Flow) — A股与美股ETF真实份额申赎 · 行业题材实时资金流向看板</title>
   <meta name="description" content="天台ETF资金流（Rooftop ETF Flow）结合上交所、深交所与ETFdb一级市场官方份额净申赎数据，及A股90大行业/350+概念题材与美股热门板块盘中实时资金流，追踪沪深300/上证50/中证A500/标普500等核心ETF资金偏好、加权点位锚与四象限板块轮动。" />
   <meta name="keywords" content="ETF资金流,A股ETF份额变动,美股ETF净申赎,沪深300ETF资金流,中证A500ETF,行业资金流向,概念板块资金流,盘中实时资金流,天台ETF资金流,Rooftop ETF Flow" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
   <meta name="theme-color" content="#0b1018" />
   <link rel="canonical" href="https://flow.rooftopquant.com/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://flow.rooftopquant.com/" />
+  <link rel="alternate" hreflang="en" href="https://flow.rooftopquant.com/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://flow.rooftopquant.com/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="天台ETF资金流 | Rooftop ETF Flow" />
   <meta property="og:locale" content="zh_CN" />
+  <meta property="og:locale:alternate" content="en_US" />
   <meta property="og:url" content="https://flow.rooftopquant.com/" />
   <meta property="og:title" content="天台ETF资金流 — A股与美股ETF官方份额净申赎及盘中实时资金流看板" />
   <meta property="og:description" content="追踪上交所/深交所/ETFdb一级市场真实申赎资金流、宽基簇加权点位锚、大小盘风格剪刀差与行业题材四象限轮动。" />
@@ -86,9 +91,10 @@
     ]
   }
   </script>
+  <!-- SEO_HEAD_END -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=1.0.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.1.0" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -111,31 +117,35 @@
           <path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3" />
         </svg>
         <div class="flex items-baseline gap-2">
-          <h1 class="text-[16px] font-bold tracking-tight text-white m-0">天台ETF资金流</h1>
+          <h1 class="text-[16px] font-bold tracking-tight text-white m-0" data-i18n="brand_h1">天台ETF资金流</h1>
           <span class="hidden md:inline text-xs font-medium text-[#2dd4bf]">Rooftop ETF Flow</span>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <div class="seg-group color-scheme-group" id="color-scheme-switch" title="切换全局涨跌与资金流向配色（A股/美股统一）">
+        <div class="seg-group lang-switch-group" id="lang-switch" title="Language / 语言切换">
+          <button type="button" class="seg-btn active" data-lang="zh">中文</button>
+          <button type="button" class="seg-btn" data-lang="en">EN</button>
+        </div>
+        <div class="seg-group color-scheme-group" id="color-scheme-switch" data-i18n-title="scheme_title" title="切换全局涨跌与资金流向配色（A股/美股统一）">
           <button type="button" class="seg-btn active flex items-center gap-1.5" data-scheme="red-up">
             <span class="inline-block w-2 h-2 rounded-full bg-[#f23645]"></span>
-            <span>红涨绿跌</span>
+            <span data-i18n="scheme_red_up">红涨绿跌</span>
           </button>
           <button type="button" class="seg-btn flex items-center gap-1.5" data-scheme="green-up">
             <span class="inline-block w-2 h-2 rounded-full bg-[#089981]"></span>
-            <span>绿涨红跌</span>
+            <span data-i18n="scheme_green_up">绿涨红跌</span>
           </button>
         </div>
-        <button id="btn-report" class="zq-btn-secondary">
+        <button id="btn-report" class="zq-btn-secondary" data-i18n="btn_report">
           复盘报告
         </button>
-        <button id="btn-add-etf" class="zq-btn-secondary">
+        <button id="btn-add-etf" class="zq-btn-secondary" data-i18n="btn_add_etf">
           + 新增标的
         </button>
         <button id="btn-sync" class="zq-btn-teal">
           <span id="sync-icon">↻</span>
-          <span id="sync-label">同步数据</span>
+          <span id="sync-label" data-i18n="btn_sync">同步数据</span>
         </button>
       </div>
     </div>
@@ -145,10 +155,10 @@
   <main class="flex-1 max-w-[1480px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
 
     <!-- Top Adsterra 728x90 Banner -->
-    <section class="ad-slot ad-slot-top" aria-label="赞助广告">
+    <section class="ad-slot ad-slot-top" data-i18n-aria-label="ad_top_aria" aria-label="赞助广告">
       <div class="ad-slot-label">
         <span>SPONSORED</span>
-        <span>广告支持 · 维持免费数据服务</span>
+        <span data-i18n="ad_top_support">广告支持 · 维持免费数据服务</span>
       </div>
       <div class="ad-banner-frame">
         <script>
@@ -170,14 +180,14 @@
         <div class="flex items-center justify-between gap-2 w-full">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-2.5 h-2.5 rounded-full bg-[#2dd4bf] shadow-[0_0_8px_#2dd4bf] shrink-0"></span>
-            <span class="text-sm sm:text-[15px] font-bold text-white truncate">盘后官方份额流向（日 / 周 / 月 / 季）</span>
+            <span class="text-sm sm:text-[15px] font-bold text-white truncate" data-i18n="hero_pm_title">盘后官方份额流向（日 / 周 / 月 / 季）</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <span id="hero-pm-date-pill" class="badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">官方份额结算</span>
-            <span class="mode-state-pill badge-tag bg-[#2dd4bf]/20 text-[#5eead4] border border-[#2dd4bf]/50">● 当前视图</span>
+            <span id="hero-pm-date-pill" class="badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]" data-i18n="pill_pm_default">官方份额结算</span>
+            <span class="mode-state-pill badge-tag bg-[#2dd4bf]/20 text-[#5eead4] border border-[#2dd4bf]/50" data-i18n="pill_active_view">● 当前视图</span>
           </div>
         </div>
-        <div class="text-xs text-[#9aa7b8] leading-relaxed">
+        <div class="text-xs text-[#9aa7b8] leading-relaxed" data-i18n="hero_pm_sub">
           上交所 / 深交所 / ETFdb 一级市场真实申赎口径 · 追踪汪汪队点位锚、宽基簇配置与中长期轮动
         </div>
       </button>
@@ -186,14 +196,14 @@
         <div class="flex items-center justify-between gap-2 w-full">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-2.5 h-2.5 rounded-full bg-[#fbbf24] shadow-[0_0_8px_#fbbf24] shrink-0"></span>
-            <span class="text-sm sm:text-[15px] font-bold text-white truncate">⚡ 实时资金流向（行业 · 题材 · ETF）</span>
+            <span class="text-sm sm:text-[15px] font-bold text-white truncate" data-i18n="hero_rt_title">⚡ 实时资金流向（行业 · 题材 · ETF）</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <span id="hero-rt-status-pill" class="badge-tag bg-[#1c2030] text-[#fcd34d] border border-[#fbbf24]/35">点击查看实时/收盘流</span>
-            <span class="mode-state-pill badge-tag bg-[#263244] text-[#8b98aa] border border-[#334155]">点击切换</span>
+            <span id="hero-rt-status-pill" class="badge-tag bg-[#1c2030] text-[#fcd34d] border border-[#fbbf24]/35" data-i18n="pill_rt_default">点击查看实时/收盘流</span>
+            <span class="mode-state-pill badge-tag bg-[#263244] text-[#8b98aa] border border-[#334155]" data-i18n="pill_click_switch">点击切换</span>
           </div>
         </div>
-        <div class="text-xs text-[#9aa7b8] leading-relaxed">
+        <div class="text-xs text-[#9aa7b8] leading-relaxed" data-i18n="hero_rt_sub">
           全市场分行业、分概念题材主力资金净流入 + 场内 ETF 盘中主动买卖流向（休市时段自动标注所属交易日）
         </div>
       </button>
@@ -205,27 +215,27 @@
       <section class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
           <div class="seg-group market-switch-group">
-            <button class="seg-btn active" data-market="CN">A股市场 (CN)</button>
-            <button class="seg-btn" data-market="US">美股市场 (US)</button>
+            <button class="seg-btn active" data-market="CN" data-i18n="market_cn">A股市场 (CN)</button>
+            <button class="seg-btn" data-market="US" data-i18n="market_us">美股市场 (US)</button>
           </div>
 
           <div class="seg-group" id="period-switch">
-            <button class="seg-btn" data-period="1d">按日 1D</button>
-            <button class="seg-btn active" data-period="5d">按周 5D</button>
-            <button class="seg-btn" data-period="20d">按月 20D</button>
-            <button class="seg-btn" data-period="60d">按季 60D</button>
+            <button class="seg-btn" data-period="1d" data-i18n="period_1d">按日 1D</button>
+            <button class="seg-btn active" data-period="5d" data-i18n="period_5d">按周 5D</button>
+            <button class="seg-btn" data-period="20d" data-i18n="period_20d">按月 20D</button>
+            <button class="seg-btn" data-period="60d" data-i18n="period_60d">按季 60D</button>
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 text-xs">
-          <span id="lbl-sync-status" class="zq-status-pill px-3 py-1.5 hidden text-[#5eead4]">
+          <span id="lbl-sync-status" class="zq-status-pill px-3 py-1.5 hidden text-[#5eead4]" data-i18n="lbl_bg_syncing">
             ● 后台自动同步中...
           </span>
           <span class="zq-status-pill px-3 py-1.5">
-            资金流统计窗口：<strong id="lbl-flow-window" class="text-[#d8e1ea] tabular-nums">--</strong>
+            <span data-i18n="lbl_flow_window">资金流统计窗口：</span><strong id="lbl-flow-window" class="text-[#d8e1ea] tabular-nums">--</strong>
           </span>
           <span class="zq-status-pill px-3 py-1.5">
-            最新行情日期：<strong id="lbl-price-date" class="text-[#d8e1ea] tabular-nums">--</strong>
+            <span data-i18n="lbl_price_date">最新行情日期：</span><strong id="lbl-price-date" class="text-[#d8e1ea] tabular-nums">--</strong>
           </span>
         </div>
       </section>
@@ -255,7 +265,7 @@
 
         <div class="card-panel p-4">
           <div class="text-xs text-[#a8b5c7] flex items-center justify-between">
-            <span>全市场各板块 ETF 净流向</span>
+            <span data-i18n="kpi_sector_title">全市场各板块 ETF 净流向</span>
             <span id="unit-badge-2" class="text-[11px] text-[#787b86]">亿元</span>
           </div>
           <div id="kpi-sector-flow" class="text-2xl font-bold mt-1.5 tabular-nums">--</div>
@@ -264,8 +274,8 @@
 
         <div class="card-panel p-4">
           <div class="text-xs text-[#a8b5c7] flex items-center justify-between">
-            <span>大小盘风格剪刀差</span>
-            <span class="text-[11px] text-[#787b86]">大盘 vs 中小成长</span>
+            <span data-i18n="kpi_style_title">大小盘风格剪刀差</span>
+            <span class="text-[11px] text-[#787b86]" data-i18n="kpi_style_sub_right">大盘 vs 中小成长</span>
           </div>
           <div class="flex items-baseline gap-2 mt-1.5">
             <span id="kpi-large-flow" class="text-lg font-bold tabular-nums">--</span>
@@ -281,9 +291,9 @@
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-sm font-bold text-white flex items-center gap-2">
             <span class="w-1 h-4 bg-[#2dd4bf] rounded-full"></span>
-            大盘点位 × 资金流向智能复盘总结
+            <span data-i18n="pm_insights_title">大盘点位 × 资金流向智能复盘总结</span>
           </h2>
-          <span class="text-[11px] text-[#8b98aa]">结合汪汪队宽基、市场化宽基与全市场板块份额变动由规则引擎自动提炼</span>
+          <span class="text-[11px] text-[#8b98aa]" data-i18n="pm_insights_sub">结合汪汪队宽基、市场化宽基与全市场板块份额变动由规则引擎自动提炼</span>
         </div>
         <div id="insights-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs sm:text-[13px]"></div>
       </section>
@@ -297,9 +307,9 @@
               <p class="text-[11px] text-[#8b98aa] mt-0.5" id="chart-ts-sub">柱图纯看沪深300/上证50核心宽基（民间戏称“汪汪队”代理池）；青色虚线对比全板块流向</p>
             </div>
             <div class="seg-group" id="ts-flow-mode">
-              <button class="seg-btn active" data-tsmode="core">汪汪队</button>
-              <button class="seg-btn" data-tsmode="market_broad">市场宽基</button>
-              <button class="seg-btn" data-tsmode="sector">各板块合计</button>
+              <button class="seg-btn active" data-tsmode="core" data-i18n="ts_mode_core">汪汪队</button>
+              <button class="seg-btn" data-tsmode="market_broad" data-i18n="ts_mode_broad">市场宽基</button>
+              <button class="seg-btn" data-tsmode="sector" data-i18n="ts_mode_sector">各板块合计</button>
             </div>
           </div>
           <div id="chart-timeseries" class="w-full h-[330px]"></div>
@@ -321,13 +331,13 @@
         <div class="card-panel p-4 lg:col-span-5 flex flex-col">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h3 class="text-sm font-bold text-white">全市场各板块资金净流向排行</h3>
+              <h3 class="text-sm font-bold text-white" data-i18n="chart_sectors_title">全市场各板块资金净流向排行</h3>
               <p class="text-[11px] text-[#8b98aa] mt-0.5" id="chart-sectors-sub">覆盖全市场核心行业与热门题材板块真实申赎流向</p>
             </div>
             <div class="seg-group" id="pm-sector-mode">
-              <button class="seg-btn active" data-smode="group">细分板块</button>
-              <button class="seg-btn" data-smode="cluster">五大赛道</button>
-              <button class="seg-btn" data-smode="etf">单只ETF</button>
+              <button class="seg-btn active" data-smode="group" data-i18n="pm_smode_group">细分板块</button>
+              <button class="seg-btn" data-smode="cluster" data-i18n="pm_smode_cluster">五大赛道</button>
+              <button class="seg-btn" data-smode="etf" data-i18n="pm_smode_etf">单只ETF</button>
             </div>
           </div>
           <div id="chart-sectors" class="w-full h-[460px]"></div>
@@ -336,12 +346,12 @@
         <div class="card-panel p-4 lg:col-span-7 flex flex-col">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h3 class="text-sm font-bold text-white">各板块涨跌幅 × 资金净流向 四象限轮动矩阵</h3>
-              <p class="text-[11px] text-[#8b98aa] mt-0.5">清晰区分主线共振、逆势抄底、逢高兑现与资金撤离四大资金行为</p>
+              <h3 class="text-sm font-bold text-white" data-i18n="chart_quadrant_title">各板块涨跌幅 × 资金净流向 四象限轮动矩阵</h3>
+              <p class="text-[11px] text-[#8b98aa] mt-0.5" data-i18n="chart_quadrant_sub">清晰区分主线共振、逆势抄底、逢高兑现与资金撤离四大资金行为</p>
             </div>
             <div class="seg-group" id="pm-quadrant-mode">
-              <button class="seg-btn active" data-qmode="matrix">矩阵视图</button>
-              <button class="seg-btn" data-qmode="scatter">散点图</button>
+              <button class="seg-btn active" data-qmode="matrix" data-i18n="qmode_matrix">矩阵视图</button>
+              <button class="seg-btn" data-qmode="scatter" data-i18n="qmode_scatter">散点图</button>
             </div>
           </div>
           <div id="pm-quadrant-matrix" class="quadrant-matrix-grid"></div>
@@ -353,18 +363,19 @@
       <section class="card-panel overflow-hidden">
         <div class="p-4 border-b border-[#263244] flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 class="text-sm font-bold text-white mr-2">监控标的明细（点击行查看历史份额与资金流趋势）</h3>
+            <h3 class="text-sm font-bold text-white mr-2" data-i18n="table_detail_title">监控标的明细（点击行查看历史份额与资金流趋势）</h3>
             <div class="seg-group" id="cat-filter">
-              <button class="seg-btn active" data-cat="all">全部</button>
-              <button class="seg-btn" data-cat="broad">宽基</button>
-              <button class="seg-btn" data-cat="sector_theme">行业题材</button>
-              <button class="seg-btn" data-cat="macro">宏观锚</button>
+              <button class="seg-btn active" data-cat="all" data-i18n="cat_all">全部</button>
+              <button class="seg-btn" data-cat="broad" data-i18n="cat_broad">宽基</button>
+              <button class="seg-btn" data-cat="sector_theme" data-i18n="cat_sector_theme">行业题材</button>
+              <button class="seg-btn" data-cat="macro" data-i18n="cat_macro">宏观锚</button>
             </div>
           </div>
           <div class="flex items-center gap-2">
             <input
               id="search-input"
               type="text"
+              data-i18n-placeholder="search_pm_ph"
               placeholder="搜索代码 / 名称 / 簇..."
               class="zq-input px-3 py-1.5 text-xs placeholder-[#787b86] w-52"
             />
@@ -375,15 +386,15 @@
           <table class="etf-table">
             <thead>
               <tr>
-                <th data-sort="code">代码</th>
-                <th data-sort="name">名称 / 所属簇</th>
-                <th data-sort="category">分类</th>
-                <th data-sort="latest_close">最新价</th>
-                <th data-sort="period_pct_chg">区间涨跌</th>
-                <th data-sort="net_flow">区间净流入</th>
-                <th data-sort="flow_pct_aum">占规模比</th>
-                <th data-sort="latest_aum">最新规模</th>
-                <th data-sort="quadrant">行为象限</th>
+                <th data-sort="code" data-i18n="th_code">代码</th>
+                <th data-sort="name" data-i18n="th_name">名称 / 所属簇</th>
+                <th data-sort="category" data-i18n="th_category">分类</th>
+                <th data-sort="latest_close" data-i18n="th_close">最新价</th>
+                <th data-sort="period_pct_chg" data-i18n="th_period_chg">区间涨跌</th>
+                <th data-sort="net_flow" data-i18n="th_net_flow">区间净流入</th>
+                <th data-sort="flow_pct_aum" data-i18n="th_flow_aum">占规模比</th>
+                <th data-sort="latest_aum" data-i18n="th_aum">最新规模</th>
+                <th data-sort="quadrant" data-i18n="th_quadrant">行为象限</th>
               </tr>
             </thead>
             <tbody id="etf-table-body" class="tabular-nums"></tbody>
@@ -398,27 +409,27 @@
       <section class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
           <div class="seg-group market-switch-group">
-            <button class="seg-btn active" data-market="CN">A股市场 (CN)</button>
-            <button class="seg-btn" data-market="US">美股市场 (US)</button>
+            <button class="seg-btn active" data-market="CN" data-i18n="market_cn">A股市场 (CN)</button>
+            <button class="seg-btn" data-market="US" data-i18n="market_us">美股市场 (US)</button>
           </div>
 
-          <button id="btn-rt-auto" class="zq-btn-secondary" title="开启后每30秒自动拉取实时资金流">
+          <button id="btn-rt-auto" class="zq-btn-secondary" data-i18n-title="rt_auto_title" title="开启后每30秒自动拉取实时资金流">
             <span id="rt-auto-dot" class="w-2 h-2 rounded-full bg-[#787b86]"></span>
             <span id="rt-auto-label">自动刷新: 关</span>
           </button>
 
           <button id="btn-rt-refresh" class="zq-btn-teal">
             <span id="rt-refresh-icon">↻</span>
-            <span>立即刷新实时流</span>
+            <span data-i18n="rt_refresh_now">立即刷新实时流</span>
           </button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 text-xs">
           <span class="zq-status-pill px-3 py-1.5">
-            数据源：<strong id="lbl-rt-source" class="text-[#5eead4]">--</strong>
+            <span data-i18n="rt_source_lbl">数据源：</span><strong id="lbl-rt-source" class="text-[#5eead4]">--</strong>
           </span>
           <span class="zq-status-pill px-3 py-1.5">
-            行情时间：<strong id="lbl-rt-time" class="text-[#d8e1ea] tabular-nums">--</strong>
+            <span data-i18n="rt_time_lbl">行情时间：</span><strong id="lbl-rt-time" class="text-[#d8e1ea] tabular-nums">--</strong>
           </span>
         </div>
       </section>
@@ -444,7 +455,7 @@
       <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div class="card-panel p-4">
           <div class="text-xs text-[#a8b5c7] flex items-center justify-between">
-            <span>分行业实时吸金榜首</span>
+            <span data-i18n="rt_kpi_ind_top">分行业实时吸金榜首</span>
             <span id="rt-unit-1" class="text-[11px] text-[#787b86]">亿元</span>
           </div>
           <div id="rt-kpi-ind-name" class="text-lg font-bold text-white mt-1 truncate">--</div>
@@ -454,7 +465,7 @@
 
         <div class="card-panel p-4">
           <div class="text-xs text-[#a8b5c7] flex items-center justify-between">
-            <span>分题材实时吸金榜首</span>
+            <span data-i18n="rt_kpi_con_top">分题材实时吸金榜首</span>
             <span id="rt-unit-2" class="text-[11px] text-[#787b86]">亿元</span>
           </div>
           <div id="rt-kpi-con-name" class="text-lg font-bold text-white mt-1 truncate">--</div>
@@ -464,7 +475,7 @@
 
         <div class="card-panel p-4">
           <div class="text-xs text-[#a8b5c7] flex items-center justify-between">
-            <span>监控池宽基盘中主动流向</span>
+            <span data-i18n="rt_kpi_broad_active">监控池宽基盘中主动流向</span>
             <span id="rt-unit-3" class="text-[11px] text-[#787b86]">亿元</span>
           </div>
           <div id="rt-kpi-broad-flow" class="text-2xl font-bold mt-1.5 tabular-nums">--</div>
@@ -473,14 +484,14 @@
 
         <div class="card-panel p-4">
           <div class="text-xs text-[#a8b5c7] flex items-center justify-between">
-            <span>行业 / 题材资金情绪广度</span>
-            <span class="text-[11px] text-[#787b86]">净流入板块占比</span>
+            <span data-i18n="rt_kpi_breadth_title">行业 / 题材资金情绪广度</span>
+            <span class="text-[11px] text-[#787b86]" data-i18n="rt_kpi_breadth_sub">净流入板块占比</span>
           </div>
           <div class="flex items-baseline gap-3 mt-1.5 tabular-nums">
-            <div><span class="text-xs text-[#8b98aa]">行业 </span><span id="rt-kpi-ind-breadth" class="text-lg font-bold text-[#5eead4]">--</span></div>
-            <div><span class="text-xs text-[#8b98aa]">题材 </span><span id="rt-kpi-con-breadth" class="text-lg font-bold text-[#fbbf24]">--</span></div>
+            <div><span class="text-xs text-[#8b98aa]" data-i18n="qdim_industries">行业</span> <span id="rt-kpi-ind-breadth" class="text-lg font-bold text-[#5eead4]">--</span></div>
+            <div><span class="text-xs text-[#8b98aa]" data-i18n="qdim_concepts">题材</span> <span id="rt-kpi-con-breadth" class="text-lg font-bold text-[#fbbf24]">--</span></div>
           </div>
-          <div class="text-xs text-[#8b98aa] mt-1.5">正净流入板块数 / 总覆盖板块数</div>
+          <div class="text-xs text-[#8b98aa] mt-1.5" data-i18n="rt_kpi_breadth_desc">正净流入板块数 / 总覆盖板块数</div>
         </div>
       </section>
 
@@ -489,9 +500,9 @@
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-sm font-bold text-white flex items-center gap-2">
             <span class="w-1 h-4 bg-[#fbbf24] rounded-full"></span>
-            盘中实时资金流向洞察（分行业 · 分题材 · 场内ETF）
+            <span data-i18n="rt_insights_title">盘中实时资金流向洞察（分行业 · 分题材 · 场内ETF）</span>
           </h2>
-          <span class="text-[11px] text-[#8b98aa]">即时捕捉日内主力资金偏好与脉冲异动</span>
+          <span class="text-[11px] text-[#8b98aa]" data-i18n="rt_insights_sub">即时捕捉日内主力资金偏好与脉冲异动</span>
         </div>
         <div id="rt-insights-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs sm:text-[13px]"></div>
       </section>
@@ -501,14 +512,14 @@
         <div class="card-panel p-4 lg:col-span-6 flex flex-col">
           <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
             <div>
-              <h3 class="text-sm font-bold text-white">【分行业】资金流向排行（展示 20 个）</h3>
-              <p class="text-[11px] text-[#8b98aa] mt-0.5">支持切换首尾各10、净流入Top20或净流出Top20</p>
+              <h3 class="text-sm font-bold text-white" data-i18n="rt_ind_rank_title">【分行业】资金流向排行（展示 20 个）</h3>
+              <p class="text-[11px] text-[#8b98aa] mt-0.5" data-i18n="rt_ind_rank_sub">支持切换首尾各10、净流入Top20或净流出Top20</p>
             </div>
             <div class="flex items-center gap-1.5">
               <div class="seg-group" id="rt-ind-rank-mode">
-                <button class="seg-btn active" data-rankmode="split">各10</button>
-                <button class="seg-btn" data-rankmode="inflow">流入20</button>
-                <button class="seg-btn" data-rankmode="outflow">流出20</button>
+                <button class="seg-btn active" data-rankmode="split" data-i18n="rank_split">各10</button>
+                <button class="seg-btn" data-rankmode="inflow" data-i18n="rank_inflow">流入20</button>
+                <button class="seg-btn" data-rankmode="outflow" data-i18n="rank_outflow">流出20</button>
               </div>
               <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">--</span>
             </div>
@@ -519,14 +530,14 @@
         <div class="card-panel p-4 lg:col-span-6 flex flex-col">
           <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
             <div>
-              <h3 class="text-sm font-bold text-white">【分题材 / 概念】资金流向排行（展示 20 个）</h3>
-              <p class="text-[11px] text-[#8b98aa] mt-0.5">已自动过滤通道/成分标签，聚焦真实交易主线题材</p>
+              <h3 class="text-sm font-bold text-white" data-i18n="rt_con_rank_title">【分题材 / 概念】资金流向排行（展示 20 个）</h3>
+              <p class="text-[11px] text-[#8b98aa] mt-0.5" data-i18n="rt_con_rank_sub">已自动过滤通道/成分标签，聚焦真实交易主线题材</p>
             </div>
             <div class="flex items-center gap-1.5">
               <div class="seg-group" id="rt-con-rank-mode">
-                <button class="seg-btn active" data-rankmode="split">各10</button>
-                <button class="seg-btn" data-rankmode="inflow">流入20</button>
-                <button class="seg-btn" data-rankmode="outflow">流出20</button>
+                <button class="seg-btn active" data-rankmode="split" data-i18n="rank_split">各10</button>
+                <button class="seg-btn" data-rankmode="inflow" data-i18n="rank_inflow">流入20</button>
+                <button class="seg-btn" data-rankmode="outflow" data-i18n="rank_outflow">流出20</button>
               </div>
               <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">--</span>
             </div>
@@ -544,12 +555,12 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <div class="seg-group" id="rt-quadrant-dim">
-              <button class="seg-btn active" data-qdim="industries">分行业</button>
-              <button class="seg-btn" data-qdim="concepts">分题材</button>
+              <button class="seg-btn active" data-qdim="industries" data-i18n="qdim_industries">分行业</button>
+              <button class="seg-btn" data-qdim="concepts" data-i18n="qdim_concepts">分题材</button>
             </div>
             <div class="seg-group" id="rt-quadrant-mode">
-              <button class="seg-btn active" data-qmode="matrix">矩阵视图</button>
-              <button class="seg-btn" data-qmode="scatter">散点图</button>
+              <button class="seg-btn active" data-qmode="matrix" data-i18n="qmode_matrix">矩阵视图</button>
+              <button class="seg-btn" data-qmode="scatter" data-i18n="qmode_scatter">散点图</button>
             </div>
             <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">--</span>
           </div>
@@ -561,7 +572,7 @@
       <section class="card-panel p-4 flex flex-col">
         <div class="flex items-center justify-between mb-2 gap-2">
           <div>
-            <h3 class="text-sm font-bold text-white">监控池 ETF 盘中主动资金流排行（Top 20）</h3>
+            <h3 class="text-sm font-bold text-white" data-i18n="rt_etf_rank_title">监控池 ETF 盘中主动资金流排行（Top 20）</h3>
             <p class="text-[11px] text-[#8b98aa] mt-0.5" id="rt-etf-rank-sub">默认涵盖本站核心宽基、行业/题材及宏观锚监控池 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前10 + 净流出前10）</p>
           </div>
           <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">--</span>
@@ -573,18 +584,19 @@
       <section class="card-panel overflow-hidden">
         <div class="p-4 border-b border-[#263244] flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 class="text-sm font-bold text-white mr-1">资金流向全表</h3>
+            <h3 class="text-sm font-bold text-white mr-1" data-i18n="rt_table_title">资金流向全表</h3>
             <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39] mr-1">--</span>
             <div class="seg-group" id="rt-tab-switch">
-              <button class="seg-btn active" data-rttab="industries">分行业实时资金流</button>
-              <button class="seg-btn" data-rttab="concepts">分题材实时资金流</button>
-              <button class="seg-btn" data-rttab="etfs">监控池 ETF 盘中流向</button>
+              <button class="seg-btn active" data-rttab="industries" data-i18n="rt_tab_industries">分行业实时资金流</button>
+              <button class="seg-btn" data-rttab="concepts" data-i18n="rt_tab_concepts">分题材实时资金流</button>
+              <button class="seg-btn" data-rttab="etfs" data-i18n="rt_tab_etfs">监控池 ETF 盘中流向</button>
             </div>
           </div>
           <div class="flex items-center gap-2">
             <input
               id="rt-search-input"
               type="text"
+              data-i18n-placeholder="search_rt_ph"
               placeholder="搜索板块 / 题材 / 领涨股..."
               class="zq-input px-3 py-1.5 text-xs placeholder-[#787b86] w-56"
             />
@@ -600,56 +612,58 @@
       </section>
     </div>
 
+    <!-- SEO_FAQ_START -->
     <!-- Collapsible SEO FAQ & Methodology Guide -->
     <details class="card-panel px-4 py-3 border-[#263244]/80 bg-[#0d141d]/90">
       <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#d8e1ea]">
         <span class="flex items-center gap-2">
-          <span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35">口径百科 &amp; FAQ</span>
-          <span>ETF 资金流向核心口径与常见问题说明</span>
+          <span class="badge-tag bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35" data-i18n="faq_badge">口径百科 &amp; FAQ</span>
+          <span data-i18n="faq_summary">ETF 资金流向核心口径与常见问题说明</span>
         </span>
-        <span class="text-[11px] font-normal text-[#8b98aa]">点击展开查看计算原理与覆盖清单</span>
+        <span class="text-[11px] font-normal text-[#8b98aa]" data-i18n="faq_expand">点击展开查看计算原理与覆盖清单</span>
       </summary>
       <div class="mt-3 pt-3 border-t border-[#263244]/70 grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-[#9aa7b8] leading-relaxed">
         <div>
-          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">1. 盘后 ETF 官方份额净流入如何计算？</h2>
-          <p>A 股直接采集上交所与深交所每日披露的官方基金份额，按“当日份额变更 × 单位净值”测算真实一级市场净申赎（亿元）；美股采用 ETFdb 披露的一级市场 Creation/Redemption 净申赎额（百万美元），避免二级市场大单对倒导致的失真。</p>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q1_t">1. 盘后 ETF 官方份额净流入如何计算？</h2>
+          <p data-i18n="faq_q1_b">A 股直接采集上交所与深交所每日披露的官方基金份额，按“当日份额变更 × 单位净值”测算真实一级市场净申赎（亿元）；美股采用 ETFdb 披露的一级市场 Creation/Redemption 净申赎额（百万美元），避免二级市场大单对倒导致的失真。</p>
         </div>
         <div>
-          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">2. 盘后份额流向与盘中实时流向有何区别？</h2>
-          <p>盘后官方份额适合复盘 1D/5D/20D/60D 中长期机构配置偏好与核心宽基买入点位锚；盘中实时流覆盖 A 股 90 大行业、350+ 概念题材及美股 20 大行业/题材日内资金流（MFM），用于实时捕捉盘中热点共振与轮动。</p>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q2_t">2. 盘后份额流向与盘中实时流向有何区别？</h2>
+          <p data-i18n="faq_q2_b">盘后官方份额适合复盘 1D/5D/20D/60D 中长期机构配置偏好与核心宽基买入点位锚；盘中实时流覆盖 A 股 90 大行业、350+ 概念题材及美股 20 大行业/题材日内资金流（MFM），用于实时捕捉盘中热点共振与轮动。</p>
         </div>
         <div>
-          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">3. 覆盖哪些核心宽基簇与行业题材标的？</h2>
-          <p>A 股覆盖沪深300簇、上证50簇、中证500/1000簇、中证A500簇、双创成长簇及半导体、AI、券商、红利、医药、黄金等主题 ETF；美股覆盖 SPY/VOO/IVV、QQQ/QQQM、IWM/DIA、TLT/GLD 与 SPDR 行业及 SMH/IGV/URA 等热门主题。</p>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q3_t">3. 覆盖哪些核心宽基簇与行业题材标的？</h2>
+          <p data-i18n="faq_q3_b">A 股覆盖沪深300簇、上证50簇、中证500/1000簇、中证A500簇、双创成长簇及半导体、AI、券商、红利、医药、黄金等主题 ETF；美股覆盖 SPY/VOO/IVV、QQQ/QQQM、IWM/DIA、TLT/GLD 与 SPDR 行业及 SMH/IGV/URA 等热门主题。</p>
         </div>
         <div>
-          <h2 class="text-xs font-semibold text-[#5eead4] mb-1">4. 数据更新频率与直达链接参数说明</h2>
-          <p>盘后份额于交易日北京时间 08:45、09:15、17:30、21:00 自动增量同步，覆盖美股隔夜与深交所披露时间差；盘中实时流支持 30 秒刷新。支持 URL 参数直达，例如 <code class="text-[#cbd5e1]">?market=US&amp;period=20d</code> 或 <code class="text-[#cbd5e1]">?view=realtime&amp;market=CN</code>。</p>
+          <h2 class="text-xs font-semibold text-[#5eead4] mb-1" data-i18n="faq_q4_t">4. 数据更新频率与直达链接参数说明</h2>
+          <p data-i18n-html="faq_q4_b_html">盘后份额于交易日北京时间 08:45、09:15、17:30、21:00 自动增量同步，覆盖美股隔夜与深交所披露时间差；盘中实时流支持 30 秒刷新。支持 URL 参数直达，例如 <code class="text-[#cbd5e1]">?market=US&amp;period=20d</code> 或 <code class="text-[#cbd5e1]">?view=realtime&amp;market=CN</code>。</p>
         </div>
       </div>
       <noscript>
         <p class="mt-2 text-xs text-[#cbd5e1]">提示：天台ETF资金流看板需要启用 JavaScript 以渲染 ECharts 图表与交互筛选；静态分析报告可通过 <a class="text-[#2dd4bf] underline" href="/api/v1/etf-flow/report/download">Markdown 复盘报告接口</a> 获取。</p>
       </noscript>
     </details>
+    <!-- SEO_FAQ_END -->
 
     <!-- Global Disclaimer & Methodology Notice -->
     <section class="card-panel px-4 py-3.5 border-[#263244]/80 bg-[#0d141d]/90">
       <div class="flex flex-wrap items-center gap-2 mb-1.5">
-        <span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35">免责声明与口径说明</span>
-        <span class="text-[11px] text-[#8b98aa]">本页数据与规则解读仅供研究参考，不构成任何投资建议</span>
+        <span class="badge-tag bg-[#fbbf24]/15 text-[#fcd34d] border border-[#fbbf24]/35" data-i18n="disc_badge">免责声明与口径说明</span>
+        <span class="text-[11px] text-[#8b98aa]" data-i18n="disc_sub">本页数据与规则解读仅供研究参考，不构成任何投资建议</span>
       </div>
       <ul class="text-[11px] text-[#8b98aa] leading-relaxed space-y-1 list-disc pl-4">
-        <li><strong class="text-[#cbd5e1]">关于“汪汪队”代理口径：</strong>页面中“汪汪队宽基（沪深300/上证50）”系沿用 A 股民间戏称，仅参考历史基金定期报告持仓特征及市场通行观察逻辑构建的宽基代理池。日频公开份额变动无法穿透识别具体买方身份（汇金、险资、公募、外资、量化及个人投资者均混同统计），<strong class="text-[#cbd5e1]">不代表任何官方机构操作或市场事实确认</strong>。</li>
-        <li><strong class="text-[#cbd5e1]">关于数据估算误差：</strong>盘后资金净流向按“交易所公开份额变动 × 单位净值”测算，盘中实时资金流按量价及内外盘模型估算，受数据延迟、分红折算及采样池覆盖范围限制，与实际申赎资金可能存在偏差。</li>
-        <li><strong class="text-[#cbd5e1]">非投资建议：</strong>本站所有图表、点位锚及自动复盘文字均由确定性量化规则程序生成，不构成任何证券买卖建议或收益承诺，请独立判断并自行承担交易风险。</li>
+        <li data-i18n-html="disc_1_html"><strong class="text-[#cbd5e1]">关于“汪汪队”代理口径：</strong>页面中“汪汪队宽基（沪深300/上证50）”系沿用 A 股民间戏称，仅参考历史基金定期报告持仓特征及市场通行观察逻辑构建的宽基代理池。日频公开份额变动无法穿透识别具体买方身份（汇金、险资、公募、外资、量化及个人投资者均混同统计），<strong class="text-[#cbd5e1]">不代表任何官方机构操作或市场事实确认</strong>。</li>
+        <li data-i18n-html="disc_2_html"><strong class="text-[#cbd5e1]">关于数据估算误差：</strong>盘后资金净流向按“交易所公开份额变动 × 单位净值”测算，盘中实时资金流按量价及内外盘模型估算，受数据延迟、分红折算及采样池覆盖范围限制，与实际申赎资金可能存在偏差。</li>
+        <li data-i18n-html="disc_3_html"><strong class="text-[#cbd5e1]">非投资建议：</strong>本站所有图表、点位锚及自动复盘文字均由确定性量化规则程序生成，不构成任何证券买卖建议或收益承诺，请独立判断并自行承担交易风险。</li>
       </ul>
     </section>
 
     <!-- Bottom Adsterra Native Banner -->
-    <section class="ad-slot ad-slot-bottom" aria-label="赞助推荐">
+    <section class="ad-slot ad-slot-bottom" data-i18n-aria-label="ad_bottom_aria" aria-label="赞助推荐">
       <div class="ad-slot-label">
         <span>SPONSORED</span>
-        <span>相关推荐</span>
+        <span data-i18n="ad_bottom_rel">相关推荐</span>
       </div>
       <div class="ad-native-frame">
         <script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/a562458412c8299eacb76990398e7a45"></script>
@@ -660,7 +674,7 @@
   </main>
 
   <footer class="zq-footer py-3.5 text-center text-xs">
-    Rooftop ETF Flow（天台ETF资金流）v1.0.0 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新
+    <span data-i18n="footer_text">Rooftop ETF Flow（天台ETF资金流）v1.1.0 · 盘后份额：上交所/深交所/ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新</span>
   </footer>
 
   <!-- Toast Notification -->
@@ -674,7 +688,7 @@
           <h3 id="detail-title" class="text-base font-bold text-white">--</h3>
           <p id="detail-sub" class="text-xs text-[#8b98aa] mt-0.5">--</p>
         </div>
-        <button class="close-modal zq-btn-secondary">关闭</button>
+        <button class="close-modal zq-btn-secondary" data-i18n="btn_close">关闭</button>
       </div>
       <div id="chart-detail" class="w-full h-[360px] mt-3"></div>
     </div>
@@ -684,56 +698,56 @@
   <div id="modal-add" class="modal-backdrop">
     <div class="modal-box max-w-md p-5">
       <div class="flex items-center justify-between pb-3 border-b border-[#263244]">
-        <h3 class="text-base font-bold text-white">新增监控 ETF 标的</h3>
-        <button class="close-modal zq-btn-secondary">关闭</button>
+        <h3 class="text-base font-bold text-white" data-i18n="modal_add_title">新增监控 ETF 标的</h3>
+        <button class="close-modal zq-btn-secondary" data-i18n="btn_close">关闭</button>
       </div>
       <form id="form-add-etf" class="space-y-3.5 mt-4 text-xs">
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-[#8b98aa] mb-1">市场</label>
+            <label class="block text-[#8b98aa] mb-1" data-i18n="lbl_market">市场</label>
             <select name="market" class="zq-input w-full px-2.5 py-2">
-              <option value="CN">A股 (CN)</option>
-              <option value="US">美股 (US)</option>
+              <option value="CN" data-i18n="opt_cn">A股 (CN)</option>
+              <option value="US" data-i18n="opt_us">美股 (US)</option>
             </select>
           </div>
           <div>
-            <label class="block text-[#8b98aa] mb-1">交易代码 (如 512050 / XLK)</label>
-            <input name="code" required class="zq-input w-full px-2.5 py-2" placeholder="例如 512890" />
+            <label class="block text-[#8b98aa] mb-1" data-i18n="lbl_code">交易代码 (如 512050 / XLK)</label>
+            <input name="code" required class="zq-input w-full px-2.5 py-2" data-i18n-placeholder="ph_code" placeholder="例如 512890" />
           </div>
         </div>
         <div>
-          <label class="block text-[#8b98aa] mb-1">标的名称</label>
-          <input name="name" required class="zq-input w-full px-2.5 py-2" placeholder="例如 红利低波ETF" />
+          <label class="block text-[#8b98aa] mb-1" data-i18n="lbl_etf_name">标的名称</label>
+          <input name="name" required class="zq-input w-full px-2.5 py-2" data-i18n-placeholder="ph_etf_name" placeholder="例如 红利低波ETF" />
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-[#8b98aa] mb-1">大类归属</label>
+            <label class="block text-[#8b98aa] mb-1" data-i18n="lbl_cat">大类归属</label>
             <select name="category" class="zq-input w-full px-2.5 py-2">
-              <option value="broad">宽基 (broad)</option>
-              <option value="sector">行业 (sector)</option>
-              <option value="theme" selected>题材 (theme)</option>
-              <option value="macro">宏观锚 (macro)</option>
+              <option value="broad" data-i18n="opt_broad">宽基 (broad)</option>
+              <option value="sector" data-i18n="opt_sector">行业 (sector)</option>
+              <option value="theme" selected data-i18n="opt_theme">题材 (theme)</option>
+              <option value="macro" data-i18n="opt_macro">宏观锚 (macro)</option>
             </select>
           </div>
           <div>
-            <label class="block text-[#8b98aa] mb-1">交易所 (可留空自动识别)</label>
+            <label class="block text-[#8b98aa] mb-1" data-i18n="lbl_exchange">交易所 (可留空自动识别)</label>
             <input name="exchange" class="zq-input w-full px-2.5 py-2" placeholder="SSE / SZSE / NYSE" />
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-[#8b98aa] mb-1">所属簇 ID</label>
+            <label class="block text-[#8b98aa] mb-1" data-i18n="lbl_cluster_id">所属簇 ID</label>
             <input name="cluster_id" value="custom_watch" class="zq-input w-full px-2.5 py-2" />
           </div>
           <div>
-            <label class="block text-[#8b98aa] mb-1">所属簇名称</label>
+            <label class="block text-[#8b98aa] mb-1" data-i18n="lbl_cluster_name">所属簇名称</label>
             <input name="cluster_name" value="自定义关注" class="zq-input w-full px-2.5 py-2" />
           </div>
         </div>
         <div id="add-etf-msg" class="text-xs text-[#fbbf24] hidden"></div>
         <div class="pt-2 flex justify-end gap-2">
-          <button type="button" class="close-modal zq-btn-secondary">取消</button>
-          <button type="submit" id="btn-submit-add" class="zq-btn-teal">添加并拉取历史数据</button>
+          <button type="button" class="close-modal zq-btn-secondary" data-i18n="btn_cancel">取消</button>
+          <button type="submit" id="btn-submit-add" class="zq-btn-teal" data-i18n="btn_submit_add">添加并拉取历史数据</button>
         </div>
       </form>
     </div>
@@ -744,18 +758,19 @@
     <div class="modal-box max-w-4xl p-5">
       <div class="flex items-center justify-between pb-3 border-b border-[#263244]">
         <div>
-          <h3 class="text-base font-bold text-white">Rooftop ETF Flow 自动复盘分析报告</h3>
-          <p class="text-xs text-[#8b98aa] mt-0.5">同时归档于项目目录 docs/reports/latest_analysis_report.md</p>
+          <h3 class="text-base font-bold text-white" data-i18n="modal_report_title">Rooftop ETF Flow 自动复盘分析报告</h3>
+          <p class="text-xs text-[#8b98aa] mt-0.5" data-i18n="modal_report_sub">同时归档于项目目录 docs/reports/latest_analysis_report.md</p>
         </div>
         <div class="flex items-center gap-2">
-          <a href="/api/v1/etf-flow/report/download" class="zq-btn-teal no-underline">下载 Markdown</a>
-          <button class="close-modal zq-btn-secondary">关闭</button>
+          <a href="/api/v1/etf-flow/report/download" class="zq-btn-teal no-underline" data-i18n="btn_download_md">下载 Markdown</a>
+          <button class="close-modal zq-btn-secondary" data-i18n="btn_close">关闭</button>
         </div>
       </div>
       <pre id="report-content" class="mt-3 p-4 bg-[#0b1018] border border-[#263244] rounded-lg text-xs text-[#d8e1ea] whitespace-pre-wrap leading-relaxed max-h-[65vh] overflow-y-auto font-mono">--</pre>
     </div>
   </div>
 
-  <script src="/static/app.js?v=1.0.0"></script>
+  <script src="/static/i18n.js?v=1.1.0"></script>
+  <script src="/static/app.js?v=1.1.0"></script>
 </body>
 </html>

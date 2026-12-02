@@ -97,7 +97,7 @@ def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
     items.append({"key": "report", "value": report_text})
 
     if include_assets and FRONTEND_DIR.exists():
-        for filename in ("index.html", "styles.css", "app.js"):
+        for filename in ("index.html", "styles.css", "i18n.js", "app.js"):
             fpath = FRONTEND_DIR / filename
             if fpath.exists():
                 items.append(
