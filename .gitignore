@@ -12,6 +12,7 @@ data/*.db-shm
 data/*.db-wal
 data/*.sqlite*
 data/cf_kv_bulk.json
+data/ths_concept_map.json
 .wrangler/
 
 # Environment & Logs

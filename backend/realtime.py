@@ -18,13 +18,16 @@ import pandas as pd
 import requests
 from akshare.stock_feature.stock_fund_flow import _get_file_content_ths, py_mini_racer
 
-from backend.db import load_universe
+from backend.db import BASE_DIR, load_universe
 
 CACHE_TTL_SECONDS = 30.0
 INTRADAY_CACHE_TTL_SECONDS = 60.0
+INTRADAY_CLOSED_MAX_TTL_SECONDS = 3600.0
 FORCE_REFRESH_COOLDOWN_SECONDS = float(os.getenv("ROOFTOP_RT_FORCE_COOLDOWN", "15.0"))
+THS_CONCEPT_MAP_BASE_PATH = BASE_DIR / "config" / "ths_concept_map.json"
+THS_CONCEPT_MAP_CACHE_PATH = BASE_DIR / "data" / "ths_concept_map.json"
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
-_INTRADAY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_INTRADAY_CACHE: dict[str, tuple[float, float, dict[str, Any]]] = {}
 _THS_CONCEPT_QUOTE_MAP: dict[str, str] = {}
 _THS_CONCEPT_NAME_MAP: dict[str, str] = {}
 _THS_GN_MAP_LOADED_AT: float = 0.0
@@ -1028,13 +1031,206 @@ def _build_anchored_intraday_curve(
     return out
 
 
+def _compute_intraday_cache_ttl_seconds(
+    market: str, now_dt: dt.datetime | None = None
+) -> int:
+    """Return dynamic intraday cache TTL: 60s during live/buffer windows, capped at 3600s when closed."""
+    tz = ZoneInfo("Asia/Shanghai") if market.upper() == "CN" else ZoneInfo("America/New_York")
+    if now_dt is None:
+        now_local = dt.datetime.now(tz)
+    elif now_dt.tzinfo is None:
+        now_local = now_dt.replace(tzinfo=tz)
+    else:
+        now_local = now_dt.astimezone(tz)
+
+    if now_local.weekday() >= 5:
+        return int(INTRADAY_CLOSED_MAX_TTL_SECONDS)
+
+    cur_sec = now_local.hour * 3600 + now_local.minute * 60 + now_local.second
+    base_ttl = int(INTRADAY_CACHE_TTL_SECONDS)
+    max_ttl = int(INTRADAY_CLOSED_MAX_TTL_SECONDS)
+
+    if market.upper() == "CN":
+        # Before morning auction (09:24:00)
+        if cur_sec < 9 * 3600 + 24 * 60:
+            rem = (9 * 3600 + 25 * 60) - cur_sec - 60
+            return int(max(base_ttl, min(max_ttl, rem)))
+        # Morning session + 5-min post-close stabilization buffer (09:24:00 .. 11:35:00)
+        if cur_sec <= 11 * 3600 + 35 * 60:
+            return base_ttl
+        # Lunch break (11:35:01 .. 12:58:59)
+        if cur_sec < 12 * 3600 + 59 * 60:
+            rem = (13 * 3600) - cur_sec - 60
+            return int(max(base_ttl, min(max_ttl, rem)))
+        # Afternoon session + 10-min post-close stabilization buffer (12:59:00 .. 15:10:00)
+        if cur_sec <= 15 * 3600 + 10 * 60:
+            return base_ttl
+        return max_ttl
+
+    # US market (America/New_York)
+    if cur_sec < 9 * 3600 + 29 * 60:
+        rem = (9 * 3600 + 30 * 60) - cur_sec - 60
+        return int(max(base_ttl, min(max_ttl, rem)))
+    if cur_sec <= 16 * 3600 + 10 * 60:
+        return base_ttl
+    return max_ttl
+
+
+def _load_local_ths_concept_map() -> tuple[dict[str, str], dict[str, str]]:
+    """Load baseline and runtime-cached 30xxxx->88xxxx THS concept mappings from local JSON files."""
+    by_code: dict[str, str] = {}
+    by_name: dict[str, str] = {}
+    for path in (THS_CONCEPT_MAP_BASE_PATH, THS_CONCEPT_MAP_CACHE_PATH):
+        if not path.exists():
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(raw, dict):
+            continue
+        for k, v in (raw.get("by_code") or {}).items():
+            ks, vs = str(k).strip(), str(v).strip()
+            if ks and vs.startswith("88"):
+                by_code[ks] = vs
+        for k, v in (raw.get("by_name") or {}).items():
+            ks, vs = str(k).strip(), str(v).strip()
+            if ks and vs.startswith("88"):
+                by_name[ks] = vs
+    return by_code, by_name
+
+
+def _fetch_ths_concept_detail_code(cid: str) -> tuple[str, str]:
+    """Fetch a single THS concept detail page to resolve its 88xxxx quote platecode."""
+    if not cid or cid.startswith("88"):
+        return cid, cid if cid.startswith("88") else ""
+    sess = _direct_session()
+    for proto in ("http", "https"):
+        try:
+            resp = sess.get(
+                f"{proto}://q.10jqka.com.cn/gn/detail/code/{cid}/",
+                headers={**HEADERS_BROWSER, "Referer": "http://q.10jqka.com.cn/gn/"},
+                timeout=8,
+            )
+            if not resp.ok:
+                continue
+            m = re.search(r"(88\d{4})", resp.text)
+            if m:
+                return cid, m.group(1)
+        except Exception:
+            continue
+    return cid, ""
+
+
+def build_full_ths_concept_map(
+    max_detail_fetch: int = 160, include_gnzjl: bool = True
+) -> dict[str, Any]:
+    """Build complete THS concept 30xxxx->88xxxx & name->88xxxx mapping and persist runtime cache."""
+    by_code, by_name = _load_local_ths_concept_map()
+    candidates: dict[str, str] = {}
+    sess = _direct_session()
+
+    for proto in ("http", "https"):
+        try:
+            resp = sess.get(
+                f"{proto}://q.10jqka.com.cn/gn/",
+                headers={**HEADERS_BROWSER, "Referer": "http://q.10jqka.com.cn/"},
+                timeout=10,
+            )
+            if not resp.ok:
+                continue
+            resp.encoding = resp.apparent_encoding or "gbk"
+            html = resp.text
+            m_sec = re.search(r'id="gnSection"[^>]*value=\'([^\']+)\'', html)
+            if m_sec:
+                raw_map = json.loads(m_sec.group(1))
+                for item in raw_map.values():
+                    if not isinstance(item, dict):
+                        continue
+                    pcode = str(item.get("platecode") or "").strip()
+                    cid = str(item.get("cid") or "").strip()
+                    pname = str(item.get("platename") or "").strip()
+                    if pcode.startswith("88"):
+                        if cid:
+                            by_code[cid] = pcode
+                        if pname:
+                            by_name[pname] = pcode
+            for cid, nm in re.findall(r'/gn/detail/code/(\d{6})/"[^>]*>([^<]+)<', html):
+                cid_s = cid.strip()
+                nm_s = nm.strip()
+                if cid_s and nm_s:
+                    candidates[cid_s] = nm_s
+            break
+        except Exception:
+            continue
+
+    if include_gnzjl:
+        for order in ("desc", "asc"):
+            for page in (1, 2):
+                try:
+                    rows, _ = _fetch_ths_board_page_with_retry(sess, "gnzjl", order, page)
+                    for row in rows:
+                        bc = str(row.get("board_code") or "").strip()
+                        nm = str(row.get("name") or "").strip()
+                        if bc and nm:
+                            candidates.setdefault(bc, nm)
+                except Exception:
+                    continue
+
+    missing = [
+        (cid, nm)
+        for cid, nm in candidates.items()
+        if cid and not cid.startswith("88") and cid not in by_code
+    ][:max_detail_fetch]
+
+    if missing:
+        name_by_cid = dict(missing)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            for cid, qcode in ex.map(_fetch_ths_concept_detail_code, [c for c, _ in missing]):
+                if qcode:
+                    by_code[cid] = qcode
+                    nm = name_by_cid.get(cid, "")
+                    if nm:
+                        by_name[nm] = qcode
+
+    result = {
+        "updated_at": dt.datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S"),
+        "count": len(by_code),
+        "by_code": dict(sorted(by_code.items())),
+        "by_name": dict(sorted(by_name.items())),
+    }
+    if len(by_code) >= 200:
+        try:
+            THS_CONCEPT_MAP_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            THS_CONCEPT_MAP_CACHE_PATH.write_text(
+                json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+        with _CACHE_LOCK:
+            _THS_CONCEPT_QUOTE_MAP.update(by_code)
+            _THS_CONCEPT_NAME_MAP.update(by_name)
+    return result
+
+
 def _ensure_ths_concept_bulk_map(sess: requests.Session) -> None:
-    """Populate cid->platecode and platename->platecode maps from THS /gn/ gnSection JSON (6h TTL)."""
+    """Populate cid->platecode and platename->platecode maps from local cache/baseline or THS /gn/ (6h TTL)."""
     global _THS_GN_MAP_LOADED_AT
     now_ts = time.time()
     with _CACHE_LOCK:
         if _THS_GN_MAP_LOADED_AT > 0 and (now_ts - _THS_GN_MAP_LOADED_AT) < 21600.0 and _THS_CONCEPT_QUOTE_MAP:
             return
+
+    local_codes, local_names = _load_local_ths_concept_map()
+    if local_codes:
+        with _CACHE_LOCK:
+            _THS_CONCEPT_QUOTE_MAP.update(local_codes)
+            _THS_CONCEPT_NAME_MAP.update(local_names)
+            if len(_THS_CONCEPT_QUOTE_MAP) >= 250:
+                _THS_GN_MAP_LOADED_AT = now_ts
+                return
+
     try:
         resp = sess.get(
             "http://q.10jqka.com.cn/gn/",
@@ -1301,12 +1497,16 @@ def get_realtime_intraday_series(
     n_each = max(3, min(20, int(each)))
     cache_key = f"{m}:{sc}:{n_each}"
     now_ts = time.time()
+    cur_ttl = _compute_intraday_cache_ttl_seconds(m)
 
     if not force:
         with _CACHE_LOCK:
             cached = _INTRADAY_CACHE.get(cache_key)
-            if cached and (now_ts - cached[0]) < INTRADAY_CACHE_TTL_SECONDS:
-                return {**cached[1], "from_cache": True}
+            if cached:
+                cached_ts, cached_ttl, cached_payload = cached
+                effective_ttl = min(cached_ttl, float(cur_ttl))
+                if (now_ts - cached_ts) < effective_ttl:
+                    return {**cached_payload, "from_cache": True, "cache_ttl": int(effective_ttl)}
 
     rt = get_realtime_flow_data(market=m, force=False)
     unit = rt.get("unit", "亿元" if m == "CN" else "百万美元")
@@ -1455,6 +1655,7 @@ def get_realtime_intraday_series(
             }
         )
 
+    write_ttl = _compute_intraday_cache_ttl_seconds(m)
     payload = {
         "market": m,
         "scope": sc,
@@ -1463,10 +1664,11 @@ def get_realtime_intraday_series(
         "trade_date": trade_date,
         "times": all_times,
         "series": series_out,
+        "cache_ttl": write_ttl,
         "from_cache": False,
     }
     if series_out:
         with _CACHE_LOCK:
-            _INTRADAY_CACHE[cache_key] = (time.time(), payload)
+            _INTRADAY_CACHE[cache_key] = (time.time(), float(write_ttl), payload)
     return payload
 

@@ -18,6 +18,7 @@ from backend.analyzer import (
     get_etf_detail_history,
 )
 from backend.db import BASE_DIR, get_latest_sync, init_db, load_universe
+from backend.realtime import build_full_ths_concept_map
 
 REPORT_PATH = BASE_DIR / "docs" / "reports" / "latest_analysis_report.md"
 OUT_PATH = BASE_DIR / "data" / "cf_kv_bulk.json"
@@ -112,6 +113,20 @@ def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
                         "value": fpath.read_text(encoding="utf-8"),
                     }
                 )
+
+    try:
+        concept_map = build_full_ths_concept_map(max_detail_fetch=160, include_gnzjl=True)
+        by_code = concept_map.get("by_code") or {}
+        if len(by_code) >= 200:
+            items.append(
+                {
+                    "key": "ths_concept_map",
+                    "value": json.dumps(concept_map, ensure_ascii=False, separators=(",", ":")),
+                }
+            )
+            print(f"Included ths_concept_map ({len(by_code)} codes) in KV bundle.")
+    except Exception as exc:
+        print(f"[WARN] Skipping ths_concept_map KV upload: {exc}")
 
     return items
 

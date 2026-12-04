@@ -6,9 +6,10 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.5.0";
 const CACHE_TTL_SECONDS = 30.0;
 const INTRADAY_CACHE_TTL_SECONDS = 60.0;
+const INTRADAY_CLOSED_MAX_TTL_SECONDS = 3600.0;
 const EDGE_MEM_CACHE = new Map();
 const THS_CONCEPT_QUOTE_MAP = new Map();
 const THS_CONCEPT_NAME_MAP = new Map();
@@ -163,8 +164,8 @@ async function verifyAdminToken(request, env) {
   return constantTimeEqual(provided, expected);
 }
 
-function getZonedNowParts(timeZone) {
-  const now = new Date();
+function getZonedNowParts(timeZone, nowDate = null) {
+  const now = nowDate instanceof Date ? nowDate : new Date();
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -182,6 +183,7 @@ function getZonedNowParts(timeZone) {
   }
   const hour = Number(parts.hour === "24" ? 0 : parts.hour);
   const minute = Number(parts.minute);
+  const second = Number(parts.second);
   const todayLocal = `${parts.year}-${parts.month}-${parts.day}`;
   const wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
   const wdNum = wdMap[parts.weekday] ?? 1;
@@ -189,11 +191,50 @@ function getZonedNowParts(timeZone) {
   const tzLabel = timeZone === "Asia/Shanghai" ? "CST" : "EST/EDT";
   return {
     todayLocal,
+    hour,
+    minute,
+    second,
+    wdNum,
     hhmm: hour * 100 + minute,
     isWeekday,
     clockStr: `${parts.month}-${parts.day} ${String(hour).padStart(2, "0")}:${parts.minute} ${tzLabel}`,
     nowStr: `${todayLocal} ${String(hour).padStart(2, "0")}:${parts.minute}:${parts.second}`,
   };
+}
+
+function computeIntradayCacheTtlSeconds(market, nowDate = null) {
+  const tz = market === "US" ? "America/New_York" : "Asia/Shanghai";
+  const z = getZonedNowParts(tz, nowDate);
+  const baseTtl = INTRADAY_CACHE_TTL_SECONDS;
+  const maxTtl = INTRADAY_CLOSED_MAX_TTL_SECONDS;
+  if (!z.isWeekday) return maxTtl;
+
+  const curSec = z.hour * 3600 + z.minute * 60 + z.second;
+  if (market !== "US") {
+    // Before morning auction (09:24:00)
+    if (curSec < 9 * 3600 + 24 * 60) {
+      const rem = 9 * 3600 + 25 * 60 - curSec - 60;
+      return Math.max(baseTtl, Math.min(maxTtl, rem));
+    }
+    // Morning session + 5-min post-close stabilization buffer (09:24:00 .. 11:35:00)
+    if (curSec <= 11 * 3600 + 35 * 60) return baseTtl;
+    // Lunch break (11:35:01 .. 12:58:59)
+    if (curSec < 12 * 3600 + 59 * 60) {
+      const rem = 13 * 3600 - curSec - 60;
+      return Math.max(baseTtl, Math.min(maxTtl, rem));
+    }
+    // Afternoon session + 10-min post-close stabilization buffer (12:59:00 .. 15:10:00)
+    if (curSec <= 15 * 3600 + 10 * 60) return baseTtl;
+    return maxTtl;
+  }
+
+  // US market (America/New_York)
+  if (curSec < 9 * 3600 + 29 * 60) {
+    const rem = 9 * 3600 + 30 * 60 - curSec - 60;
+    return Math.max(baseTtl, Math.min(maxTtl, rem));
+  }
+  if (curSec <= 16 * 3600 + 10 * 60) return baseTtl;
+  return maxTtl;
 }
 
 function formatDateWeekday(dateStr) {
@@ -1237,10 +1278,31 @@ function buildAnchoredIntradayCurve(points, targetNetFlow, preClose = null) {
   return out;
 }
 
-async function ensureThsConceptBulkMap() {
+async function ensureThsConceptBulkMap(env) {
   const nowSec = Date.now() / 1000;
   if (THS_GN_MAP_LOADED_AT > 0 && nowSec - THS_GN_MAP_LOADED_AT < 21600 && THS_CONCEPT_QUOTE_MAP.size > 0) {
     return;
+  }
+  if (env?.ETF_KV) {
+    try {
+      const kvMap = await env.ETF_KV.get("ths_concept_map", "json");
+      if (kvMap && typeof kvMap === "object") {
+        for (const [k, v] of Object.entries(kvMap.by_code || {})) {
+          const vs = String(v || "").trim();
+          if (k && vs.startsWith("88")) THS_CONCEPT_QUOTE_MAP.set(String(k).trim(), vs);
+        }
+        for (const [k, v] of Object.entries(kvMap.by_name || {})) {
+          const vs = String(v || "").trim();
+          if (k && vs.startsWith("88")) THS_CONCEPT_NAME_MAP.set(String(k).trim(), vs);
+        }
+        if (THS_CONCEPT_QUOTE_MAP.size >= 200) {
+          THS_GN_MAP_LOADED_AT = nowSec;
+          return;
+        }
+      }
+    } catch {
+      // Fallback to scraping THS /gn/ gnSection below
+    }
   }
   for (const proto of ["http", "https"]) {
     try {
@@ -1522,9 +1584,12 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
     }
   }
 
+  const curTtl = computeIntradayCacheTtlSeconds(m);
   if (!force && cachedEntry && cachedEntry.ts && cachedEntry.payload) {
-    if (nowSec - cachedEntry.ts < INTRADAY_CACHE_TTL_SECONDS) {
-      return jsonResponse({ ...cachedEntry.payload, from_cache: true });
+    const cachedTtl = Number(cachedEntry.ttl) || INTRADAY_CACHE_TTL_SECONDS;
+    const effectiveTtl = Math.min(cachedTtl, curTtl);
+    if (nowSec - cachedEntry.ts < effectiveTtl) {
+      return jsonResponse({ ...cachedEntry.payload, from_cache: true, cache_ttl: effectiveTtl });
     }
   }
 
@@ -1584,7 +1649,7 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
   let builtList = [];
   if (m === "CN" && (sc === "industries" || sc === "concepts")) {
     if (sc === "concepts") {
-      await ensureThsConceptBulkMap();
+      await ensureThsConceptBulkMap(env);
     }
     const qcodeByTarget = new Map();
     const unresolved = [];
@@ -1689,6 +1754,7 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
     };
   });
 
+  const writeTtl = computeIntradayCacheTtlSeconds(m);
   const payload = {
     market: m,
     scope: sc,
@@ -1697,18 +1763,19 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
     trade_date: tradeDate,
     times: allTimes,
     series: seriesOut,
+    cache_ttl: writeTtl,
     from_cache: false,
   };
 
   if (seriesOut.length > 0) {
-    const entry = { ts: Date.now() / 1000, payload };
+    const entry = { ts: Date.now() / 1000, ttl: writeTtl, payload };
     EDGE_MEM_CACHE.set(memKey, entry);
     if (edgeCache && cacheKeyUrl) {
       const cacheResp = new Response(JSON.stringify(entry), {
         status: 200,
         headers: {
           "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "public, max-age=60",
+          "Cache-Control": `public, max-age=${writeTtl}`,
         },
       });
       const putPromise = edgeCache
@@ -2178,7 +2245,7 @@ export default {
         return jsonResponse({ detail: "Invalid JSON body" }, 400);
       }
       const items = Array.isArray(body?.items) ? body.items : [];
-      const allowedExact = new Set(["universe", "sync_status", "report"]);
+      const allowedExact = new Set(["universe", "sync_status", "report", "ths_concept_map"]);
       const allowedPrefixes = ["dash:", "etfs:", "asset:/"];
       let written = 0;
       for (const it of items) {

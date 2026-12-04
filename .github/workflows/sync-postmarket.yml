@@ -34,10 +34,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Restore SQLite database cache
+      - name: Restore SQLite database and concept map cache
         uses: actions/cache@v4
         with:
-          path: data/rooftop_etf.db*
+          path: |
+            data/rooftop_etf.db*
+            data/ths_concept_map.json
           key: etf-sqlite-v1-${{ github.run_id }}
           restore-keys: |
             etf-sqlite-v1-
