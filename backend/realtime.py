@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
+import json
+import math
 import os
 import re
 import threading
@@ -18,8 +21,11 @@ from akshare.stock_feature.stock_fund_flow import _get_file_content_ths, py_mini
 from backend.db import load_universe
 
 CACHE_TTL_SECONDS = 30.0
+INTRADAY_CACHE_TTL_SECONDS = 60.0
 FORCE_REFRESH_COOLDOWN_SECONDS = float(os.getenv("ROOFTOP_RT_FORCE_COOLDOWN", "15.0"))
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_INTRADAY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_THS_CONCEPT_QUOTE_MAP: dict[str, str] = {}
 _LAST_GOOD_CN_BOARDS: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _CACHE_LOCK = threading.Lock()
 _MARKET_FETCH_LOCKS: dict[str, threading.Lock] = {
@@ -225,6 +231,11 @@ def _fetch_ths_board_page_with_retry(
                     continue
                 return [], total_pages
 
+            code_map = {
+                nm.strip(): cd
+                for cd, nm in re.findall(r'href="[^"]*?/code/(\d{6})/"[^>]*>([^<]+)<', resp.text)
+            }
+
             items: list[dict[str, Any]] = []
             for _, row in df.iterrows():
                 name = str(row.iloc[1]).strip()
@@ -242,6 +253,7 @@ def _fetch_ths_board_page_with_retry(
                 items.append(
                     {
                         "code": name,
+                        "board_code": code_map.get(name, ""),
                         "name": name,
                         "pct_chg": round(pct_chg, 2),
                         "inflow": inflow,
@@ -968,3 +980,380 @@ def get_realtime_flow_data(market: str = "CN", force: bool = False) -> dict[str,
         with _CACHE_LOCK:
             _CACHE[market] = (time.time(), payload)
         return payload
+
+
+def _build_anchored_intraday_curve(
+    points: list[tuple[str, float, float]],
+    target_net_flow: float,
+    pre_close: float | None = None,
+) -> list[tuple[str, float]]:
+    """Convert intraday (time_hhmm, price, amount) points into a cumulative flow curve anchored to target_net_flow."""
+    if not points:
+        return []
+
+    raw_cum: list[float] = []
+    cum_amt: list[float] = []
+    acc_flow = 0.0
+    acc_amt = 0.0
+    prev_price = pre_close if (pre_close is not None and pre_close > 0) else points[0][1]
+
+    for _, price, amt in points:
+        ret = (price - prev_price) / prev_price if prev_price > 0 else 0.0
+        delta = amt * math.tanh(ret * 220.0)
+        acc_flow += delta
+        acc_amt += max(0.0, amt)
+        raw_cum.append(acc_flow)
+        cum_amt.append(acc_amt)
+        if price > 0:
+            prev_price = price
+
+    max_abs = max((abs(x) for x in raw_cum), default=0.0)
+    if max_abs > 0:
+        amp = max(abs(target_net_flow) * 0.45, 0.5)
+        scaled = [x / max_abs * amp for x in raw_cum]
+    else:
+        scaled = [0.0 for _ in raw_cum]
+
+    total_amt = cum_amt[-1]
+    scaled_end = scaled[-1]
+    n = len(points)
+    out: list[tuple[str, float]] = []
+    for i, (t_str, _, _) in enumerate(points):
+        w = (cum_amt[i] / total_amt) if total_amt > 0 else ((i + 1) / n)
+        val = round(scaled[i] + w * (target_net_flow - scaled_end), 2)
+        out.append((t_str, val))
+    out[-1] = (out[-1][0], round(target_net_flow, 2))
+    return out
+
+
+def _resolve_ths_concept_quote_code(sess: requests.Session, board_code: str) -> str:
+    """Resolve THS 30xxxx concept code into its 88xxxx quote board code."""
+    if not board_code:
+        return ""
+    if board_code.startswith("88"):
+        return board_code
+    with _CACHE_LOCK:
+        cached = _THS_CONCEPT_QUOTE_MAP.get(board_code)
+    if cached:
+        return cached
+    try:
+        resp = sess.get(
+            f"http://q.10jqka.com.cn/gn/detail/code/{board_code}/",
+            headers={**HEADERS_BROWSER, "Referer": "http://q.10jqka.com.cn/gn/"},
+            timeout=8,
+        )
+        m = re.search(r"(88\d{4})", resp.text)
+        if m:
+            qcode = m.group(1)
+            with _CACHE_LOCK:
+                _THS_CONCEPT_QUOTE_MAP[board_code] = qcode
+            return qcode
+    except Exception:
+        pass
+    return ""
+
+
+def _fetch_ths_board_intraday(
+    board_code: str, is_concept: bool = False
+) -> tuple[str, list[tuple[str, float, float]], float | None]:
+    """Fetch THS 1-minute board intraday points for industry or concept."""
+    if not board_code:
+        return "", [], None
+    sess = _direct_session()
+    qcode = _resolve_ths_concept_quote_code(sess, board_code) if is_concept else board_code
+    if not qcode:
+        return "", [], None
+
+    url = f"https://d.10jqka.com.cn/v4/time/bk_{qcode}/last.js"
+    try:
+        resp = sess.get(
+            url,
+            headers={**HEADERS_BROWSER, "Referer": "http://q.10jqka.com.cn/"},
+            timeout=8,
+        )
+        if not resp.ok:
+            return "", [], None
+        m = re.search(r"\((\{.*\})\)", resp.text)
+        if not m:
+            return "", [], None
+        node = json.loads(m.group(1)).get(f"bk_{qcode}") or {}
+        raw_date = str(node.get("date") or "").strip()
+        trade_date = (
+            f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}" if len(raw_date) == 8 else ""
+        )
+        pre_close = _safe_float(node.get("pre"), 0.0) or None
+        raw_pts = [x for x in str(node.get("data") or "").split(";") if x]
+        points: list[tuple[str, float, float]] = []
+        for entry in raw_pts:
+            cols = entry.split(",")
+            if len(cols) < 3 or len(cols[0]) < 4:
+                continue
+            hhmm = f"{cols[0][:2]}:{cols[0][2:4]}"
+            px = _safe_float(cols[1], 0.0)
+            amt = _safe_float(cols[2], 0.0)
+            if px > 0:
+                points.append((hhmm, px, amt))
+        return trade_date, points, pre_close
+    except Exception:
+        return "", [], None
+
+
+def _fetch_cn_etf_intraday(
+    code: str, exchange: str = ""
+) -> tuple[str, list[tuple[str, float, float]], float | None]:
+    """Fetch 5-min intraday OHLCV points for a CN ETF from Sina, falling back to Tencent."""
+    ex = exchange.upper()
+    prefix = "sh" if ex == "SSE" or (ex != "SZSE" and code.startswith(("5", "6"))) else "sz"
+    symbol = f"{prefix}{code}"
+    sess = _direct_session()
+
+    # Primary: Sina 5m KLine
+    try:
+        r = sess.get(
+            f"https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol={symbol}&scale=5&ma=no&datalen=52",
+            timeout=8,
+        )
+        arr = r.json()
+        if isinstance(arr, list) and arr:
+            last_day = str(arr[-1].get("day") or "")[:10]
+            points: list[tuple[str, float, float]] = []
+            for bar in arr:
+                day_str = str(bar.get("day") or "")
+                if not day_str.startswith(last_day) or len(day_str) < 16:
+                    continue
+                px = _safe_float(bar.get("close"), 0.0)
+                amt = _safe_float(bar.get("amount"), 0.0)
+                if px > 0:
+                    points.append((day_str[11:16], px, amt))
+            if points:
+                return last_day, points, None
+    except Exception:
+        pass
+
+    # Fallback: Tencent minute query (cumulative amounts -> diff per bar)
+    try:
+        r = sess.get(
+            f"https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={symbol}",
+            timeout=8,
+        )
+        node = (r.json().get("data") or {}).get(symbol, {}).get("data") or {}
+        raw_date = str(node.get("date") or "").strip()
+        trade_date = (
+            f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}" if len(raw_date) == 8 else ""
+        )
+        pts = node.get("data") or []
+        points = []
+        prev_amt = 0.0
+        for row in pts:
+            parts = str(row).split()
+            if len(parts) < 4 or len(parts[0]) < 4:
+                continue
+            hhmm = f"{parts[0][:2]}:{parts[0][2:4]}"
+            px = _safe_float(parts[1], 0.0)
+            cum_amt = _safe_float(parts[3], 0.0)
+            delta_amt = max(0.0, cum_amt - prev_amt)
+            prev_amt = cum_amt
+            if px > 0:
+                points.append((hhmm, px, delta_amt))
+        return trade_date, points, None
+    except Exception:
+        return "", [], None
+
+
+def _fetch_us_intraday(
+    symbol: str,
+) -> tuple[str, list[tuple[str, float, float]], float | None]:
+    """Fetch 5-minute intraday points for a US stock/ETF from Yahoo Finance."""
+    import urllib.parse
+
+    encoded = urllib.parse.quote(symbol, safe="")
+    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}?range=1d&interval=5m"
+    resp = None
+    for trust_env in (False, True):
+        try:
+            sess = requests.Session()
+            sess.trust_env = trust_env
+            sess.headers.update(HEADERS_BROWSER)
+            r = sess.get(url, timeout=10)
+            if r.status_code == 200:
+                resp = r
+                break
+        except Exception:
+            continue
+    if resp is None:
+        return "", [], None
+
+    try:
+        res = resp.json()["chart"]["result"][0]
+        meta = res.get("meta") or {}
+        pre_close = _safe_float(meta.get("chartPreviousClose") or meta.get("previousClose"), 0.0) or None
+        ts_list = res.get("timestamp") or []
+        quote = (res.get("indicators") or {}).get("quote", [{}])[0]
+        closes = quote.get("close") or []
+        vols = quote.get("volume") or []
+
+        ny_tz = ZoneInfo("America/New_York")
+        raw_points: list[tuple[str, str, float, float]] = []
+        for i, ts in enumerate(ts_list):
+            c = closes[i] if i < len(closes) else None
+            if c is None:
+                continue
+            px = float(c)
+            if px <= 0:
+                continue
+            v = float(vols[i]) if i < len(vols) and vols[i] is not None else 0.0
+            dt_ny = dt.datetime.fromtimestamp(ts, ny_tz)
+            raw_points.append((dt_ny.strftime("%Y-%m-%d"), dt_ny.strftime("%H:%M"), px, v * px))
+        if not raw_points:
+            return "", [], pre_close
+        last_day = raw_points[-1][0]
+        points = [(hhmm, px, amt) for d, hhmm, px, amt in raw_points if d == last_day]
+        return last_day, points, pre_close
+    except Exception:
+        return "", [], None
+
+
+def get_realtime_intraday_series(
+    market: str = "CN", scope: str = "industries", force: bool = False
+) -> dict[str, Any]:
+    """Build intraday cumulative fund flow curves for Top 3 inflows + Top 3 outflows in the given scope."""
+    m = "US" if market.upper() == "US" else "CN"
+    sc = scope if scope in ("industries", "concepts", "etfs") else "industries"
+    cache_key = f"{m}:{sc}"
+    now_ts = time.time()
+
+    if not force:
+        with _CACHE_LOCK:
+            cached = _INTRADAY_CACHE.get(cache_key)
+            if cached and (now_ts - cached[0]) < INTRADAY_CACHE_TTL_SECONDS:
+                return {**cached[1], "from_cache": True}
+
+    rt = get_realtime_flow_data(market=m, force=False)
+    unit = rt.get("unit", "亿元" if m == "CN" else "百万美元")
+    raw_items: list[dict[str, Any]] = list(rt.get(sc) or [])
+    items_desc = sorted(raw_items, key=lambda x: x.get("net_flow", 0.0), reverse=True)
+
+    inflows = [x for x in items_desc if x.get("net_flow", 0.0) >= 0][:3]
+    outflows = [x for x in reversed(items_desc) if x.get("net_flow", 0.0) < 0][:3]
+    seen_codes: set[str] = set()
+    targets: list[tuple[dict[str, Any], str]] = []
+    for item in inflows:
+        key = str(item.get("code") or item.get("name"))
+        if key not in seen_codes:
+            seen_codes.add(key)
+            targets.append((item, "inflow"))
+    for item in outflows:
+        key = str(item.get("code") or item.get("name"))
+        if key not in seen_codes:
+            seen_codes.add(key)
+            targets.append((item, "outflow"))
+
+    if not targets:
+        return {
+            "market": m,
+            "scope": sc,
+            "unit": unit,
+            "trade_date": (rt.get("session") or {}).get("data_date", ""),
+            "times": [],
+            "series": [],
+            "from_cache": False,
+        }
+
+    universe = load_universe()
+    cn_exchange_map = {
+        str(e["code"]): str(e.get("exchange", "")) for e in universe.get("CN", {}).get("etfs", [])
+    }
+
+    def _worker(target_pair: tuple[dict[str, Any], str]) -> dict[str, Any] | None:
+        item, direction = target_pair
+        target_flow = float(item.get("net_flow", 0.0))
+        t_date = ""
+        pts: list[tuple[str, float, float]] = []
+        pre_c: float | None = None
+
+        if m == "CN":
+            if sc == "etfs":
+                code = str(item.get("code", ""))
+                t_date, pts, pre_c = _fetch_cn_etf_intraday(code, cn_exchange_map.get(code, ""))
+            else:
+                bcode = str(item.get("board_code") or "")
+                t_date, pts, pre_c = _fetch_ths_board_intraday(bcode, is_concept=(sc == "concepts"))
+                # Downsample 1m THS points cleanly after computing full cumulative curve
+                if pts:
+                    full_curve = _build_anchored_intraday_curve(pts, target_flow, pre_c)
+                    sampled = [
+                        pt
+                        for idx, pt in enumerate(full_curve)
+                        if idx % 2 == 0 or idx == len(full_curve) - 1
+                    ]
+                    return {
+                        "code": str(item.get("code") or item.get("name")),
+                        "name": str(item.get("name") or ""),
+                        "direction": direction,
+                        "net_flow": round(target_flow, 2),
+                        "pct_chg": round(float(item.get("pct_chg", 0.0)), 2),
+                        "trade_date": t_date,
+                        "curve": sampled,
+                    }
+        else:
+            code = str(item.get("code", ""))
+            t_date, pts, pre_c = _fetch_us_intraday(code)
+
+        if not pts:
+            return None
+        curve = _build_anchored_intraday_curve(pts, target_flow, pre_c)
+        return {
+            "code": str(item.get("code") or item.get("name")),
+            "name": str(item.get("name") or ""),
+            "direction": direction,
+            "net_flow": round(target_flow, 2),
+            "pct_chg": round(float(item.get("pct_chg", 0.0)), 2),
+            "trade_date": t_date,
+            "curve": curve,
+        }
+
+    built_list: list[dict[str, Any]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(targets))) as ex:
+        for res in ex.map(_worker, targets):
+            if res and res["curve"]:
+                built_list.append(res)
+
+    all_times = sorted({t for s in built_list for t, _ in s["curve"]})
+    trade_date = next((s["trade_date"] for s in built_list if s.get("trade_date")), "") or (
+        rt.get("session") or {}
+    ).get("data_date", "")
+
+    series_out: list[dict[str, Any]] = []
+    for s in built_list:
+        val_map = dict(s["curve"])
+        aligned: list[float] = []
+        last_val = 0.0
+        for t in all_times:
+            if t in val_map:
+                last_val = val_map[t]
+            aligned.append(last_val)
+        series_out.append(
+            {
+                "code": s["code"],
+                "name": s["name"],
+                "direction": s["direction"],
+                "net_flow": s["net_flow"],
+                "pct_chg": s["pct_chg"],
+                "values": aligned,
+            }
+        )
+
+    payload = {
+        "market": m,
+        "scope": sc,
+        "unit": unit,
+        "trade_date": trade_date,
+        "times": all_times,
+        "series": series_out,
+        "from_cache": False,
+    }
+    if series_out:
+        with _CACHE_LOCK:
+            _INTRADAY_CACHE[cache_key] = (time.time(), payload)
+    return payload
+

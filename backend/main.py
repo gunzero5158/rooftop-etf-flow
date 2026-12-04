@@ -33,7 +33,7 @@ from backend.db import (
 )
 from backend.fetcher_cn import sync_cn_data
 from backend.fetcher_us import sync_us_data
-from backend.realtime import get_realtime_flow_data
+from backend.realtime import get_realtime_flow_data, get_realtime_intraday_series
 
 FRONTEND_DIR = BASE_DIR / "frontend"
 REPORT_PATH = BASE_DIR / "docs" / "reports" / "latest_analysis_report.md"
@@ -223,6 +223,16 @@ def api_realtime(
 ) -> dict:
     """Return realtime intraday sector, theme, and monitored ETF fund flow data."""
     return get_realtime_flow_data(market=market, force=force)
+
+
+@app.get("/api/v1/etf-flow/realtime/intraday")
+def api_realtime_intraday(
+    market: Literal["CN", "US"] = Query(default="CN"),
+    scope: Literal["industries", "concepts", "etfs"] = Query(default="industries"),
+    force: bool = Query(default=False),
+) -> dict:
+    """Return intraday cumulative fund flow series for top inflows and outflows."""
+    return get_realtime_intraday_series(market=market, scope=scope, force=force)
 
 
 @app.get("/api/v1/etf-flow/etf/{market}/{code}")

@@ -54,6 +54,10 @@
     rtSortDesc: true,
     rtIndRankMode: "split", // "split" | "inflow" | "outflow"
     rtConRankMode: "split",
+    rtIndChartType: "bar", // "bar" | "line"
+    rtConChartType: "bar", // "bar" | "line"
+    rtEtfChartType: "bar", // "bar" | "line"
+    rtIntradayCache: {},
     rtQDim: "industries", // "industries" | "concepts"
     rtQMode: "matrix", // "matrix" | "scatter"
     rtAutoRefresh: false,
@@ -78,6 +82,10 @@
 
   function trQuad(q) {
     return I18N ? I18N.translateQuadrant(q, state.lang) : q || "";
+  }
+
+  function trText(key, fallback = "") {
+    return I18N?.DICT?.[state.lang]?.[key] || fallback;
   }
 
   async function loadHealthInfo() {
@@ -1199,6 +1207,9 @@
       const res = await fetch(`/api/v1/etf-flow/realtime?market=${state.market}&force=${force}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.rtData = await res.json();
+      if (force && !state.rtData?.cooldown_throttled) {
+        state.rtIntradayCache = {};
+      }
       renderRealtimeAll();
       if (force && state.rtData?.cooldown_throttled) {
         const waitSec = Math.max(1, Math.ceil(state.rtData.cooldown_remaining || 1));
@@ -1395,73 +1406,333 @@
       `;
     };
 
-    // Realtime Charts (Top 20 industries & concepts, 20 ETFs)
-    renderHorizontalFlowChart(
-      "rtIndustries",
-      "chart-rt-industries",
-      d.industries || [],
-      d.unit,
-      d.market,
-      formatSecTip,
-      state.rtIndRankMode,
-      20
-    );
-
-    renderHorizontalFlowChart(
-      "rtConcepts",
-      "chart-rt-concepts",
-      d.concepts || [],
-      d.unit,
-      d.market,
-      formatSecTip,
-      state.rtConRankMode,
-      20
-    );
-
-    renderRtQuadrantChart(d);
-
-    const etfSubEl = document.getElementById("rt-etf-rank-sub");
-    if (etfSubEl) {
-      const etfCnt = (d.etfs || []).length;
+    const formatEtfTip = (x, unitLabel) => {
+      const nm = trName(x.name, x.code);
       if (en) {
-        const mktTxt = d.market === "CN" ? "China A-Share" : "US";
-        etfSubEl.textContent = `Tracking ${etfCnt} ${mktTxt} broad, sector, theme & macro ETFs by intraday active buying / MFM pressure (Top 10 inflow + Top 10 outflow)`;
-      } else {
-        const mktTxt = d.market === "CN" ? "A股" : "美股";
-        etfSubEl.textContent = `监控池默认涵盖本站 ${mktTxt} 核心宽基、行业/题材及宏观锚共 ${etfCnt} 只 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前10 + 净流出前10）`;
-      }
-    }
-
-    renderHorizontalFlowChart(
-      "rtEtfs",
-      "chart-rt-etfs",
-      d.etfs || [],
-      d.unit,
-      d.market,
-      (x, unitLabel) => {
-        const nm = trName(x.name, x.code);
-        if (en) {
-          return `
-            <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)} (${x.code})</div>
-            <div>Last Price: <b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
-            <div>Active Net Flow: <b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (${fmtSigned(x.net_ratio, 2, "%")})</div>
-            <div>Turnover: ${fmtNum(x.turnover, 2)} ${unitLabel} · Vol Ratio: ${fmtNum(x.vol_ratio, 2)}</div>
-            <div>IOPV Prem/Disc: ${fmtSigned(x.discount_pct, 2, "%")}</div>
-          `;
-        }
         return `
           <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)} (${x.code})</div>
-          <div>最新价：<b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
-          <div>盘中主动净买：<b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
-          <div>实时成交额：${fmtNum(x.turnover, 2)} ${unitLabel} · 量比：${fmtNum(x.vol_ratio, 2)}</div>
-          <div>IOPV 折溢价：${fmtSigned(x.discount_pct, 2, "%")}</div>
+          <div>Last Price: <b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
+          <div>Active Net Flow: <b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (${fmtSigned(x.net_ratio, 2, "%")})</div>
+          <div>Turnover: ${fmtNum(x.turnover, 2)} ${unitLabel} · Vol Ratio: ${fmtNum(x.vol_ratio, 2)}</div>
+          <div>IOPV Prem/Disc: ${fmtSigned(x.discount_pct, 2, "%")}</div>
         `;
-      },
-      "split",
-      20
-    );
+      }
+      return `
+        <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)} (${x.code})</div>
+        <div>最新价：<b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
+        <div>盘中主动净买：<b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
+        <div>实时成交额：${fmtNum(x.turnover, 2)} ${unitLabel} · 量比：${fmtNum(x.vol_ratio, 2)}</div>
+        <div>IOPV 折溢价：${fmtSigned(x.discount_pct, 2, "%")}</div>
+      `;
+    };
+
+    renderRtChartByScope("industries", formatSecTip);
+    renderRtChartByScope("concepts", formatSecTip);
+    renderRtQuadrantChart(d);
+    renderRtChartByScope("etfs", formatEtfTip);
 
     renderRealtimeTable();
+  }
+
+  function renderRtIntradayLineChart(chartKey, domId, payload, market) {
+    const chart = getOrInitChart(chartKey, domId);
+    if (!chart) return;
+    chart.hideLoading();
+
+    const u = trUnit(payload.unit || (market === "US" ? "百万美元" : "亿元"));
+    const times = payload.times || [];
+    const seriesList = payload.series || [];
+
+    if (!times.length || !seriesList.length) {
+      chart.setOption(
+        {
+          title: { show: false },
+          xAxis: { show: false },
+          yAxis: { show: false },
+          series: [],
+          graphic: [
+            {
+              type: "text",
+              left: "center",
+              top: "middle",
+              style: {
+                text: trText("rt_intraday_empty", "暂无当日分时资金走势数据"),
+                fill: "#8b98aa",
+                font: "13px sans-serif",
+              },
+            },
+          ],
+        },
+        true
+      );
+      return;
+    }
+
+    const redUp = isPositiveRed(market);
+    const inflowPalette = redUp ? ["#f23645", "#f59e0b", "#ec4899"] : ["#089981", "#2dd4bf", "#84cc16"];
+    const outflowPalette = redUp ? ["#089981", "#38bdf8", "#a78bfa"] : ["#f23645", "#fb923c", "#a78bfa"];
+    let inIdx = 0;
+    let outIdx = 0;
+
+    const metaMap = {};
+    const legendNames = [];
+    const chartSeries = seriesList.map((s, idx) => {
+      const displayName = trName(s.name, s.code);
+      legendNames.push(displayName);
+      metaMap[displayName] = s;
+      const color =
+        s.direction === "outflow"
+          ? outflowPalette[outIdx++ % outflowPalette.length]
+          : inflowPalette[inIdx++ % inflowPalette.length];
+
+      const cfg = {
+        name: displayName,
+        type: "line",
+        smooth: 0.2,
+        showSymbol: false,
+        symbolSize: 5,
+        data: s.values || [],
+        lineStyle: { color, width: 2.2 },
+        itemStyle: { color },
+      };
+      if (idx === 0) {
+        cfg.markLine = {
+          silent: true,
+          symbol: "none",
+          lineStyle: { color: "rgba(148,163,184,0.35)", type: "dashed", width: 1 },
+          label: { show: false },
+          data: [{ yAxis: 0 }],
+        };
+      }
+      return cfg;
+    });
+
+    chart.setOption(
+      {
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#111822",
+          borderColor: "#263244",
+          textStyle: { color: "#d8e1ea", fontSize: 12 },
+          formatter: (params) => {
+            if (!params || !params.length) return "";
+            const timeStr = params[0].axisValue || "";
+            const dateTag = payload.trade_date ? `${payload.trade_date} ` : "";
+            const rows = [...params]
+              .sort((a, b) => Number(b.value) - Number(a.value))
+              .map((p) => {
+                const meta = metaMap[p.seriesName] || {};
+                const valNum = Number(p.value || 0);
+                const valColor = valNum >= 0 ? (redUp ? "#f23645" : "#089981") : redUp ? "#089981" : "#f23645";
+                return `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;margin:2px 0;">
+                    <span>${p.marker}${escapeHtml(p.seriesName)}</span>
+                    <span style="font-variant-numeric:tabular-nums;">
+                      <b style="color:${valColor};">${fmtSigned(valNum, 2, " " + u)}</b>
+                      <span style="color:#8b98aa;font-size:11px;"> (${fmtSigned(meta.pct_chg || 0, 2, "%")})</span>
+                    </span>
+                  </div>
+                `;
+              })
+              .join("");
+            return `<div style="font-weight:600;margin-bottom:4px;color:#fff;">${escapeHtml(dateTag + timeStr)}</div>${rows}`;
+          },
+        },
+        legend: {
+          type: "scroll",
+          top: 0,
+          data: legendNames,
+          textStyle: { color: "#cbd5e1", fontSize: 11 },
+          pageTextStyle: { color: "#8b98aa" },
+        },
+        grid: { left: 52, right: 20, top: 56, bottom: 26 },
+        xAxis: {
+          type: "category",
+          data: times,
+          boundaryGap: false,
+          axisLabel: { color: "#8b98aa", fontSize: 10 },
+          axisLine: { lineStyle: { color: "#263244" } },
+        },
+        yAxis: {
+          type: "value",
+          name: u,
+          nameGap: 10,
+          nameTextStyle: { color: "#8b98aa", fontSize: 11 },
+          splitLine: { lineStyle: { color: "rgba(148,163,184,0.1)" } },
+          axisLabel: { color: "#8b98aa", fontSize: 11 },
+        },
+        series: chartSeries,
+      },
+      true
+    );
+  }
+
+  async function renderRtChartByScope(scope, barLabelFormatter = null) {
+    const d = state.rtData;
+    if (!d) return;
+
+    const en = isEn();
+    const u = trUnit(d.unit);
+    const defaultSecTip = (x, unitLabel) => {
+      const nm = trName(x.name, x.code);
+      if (en) {
+        return `
+          <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)}</div>
+          <div>Change: <b>${fmtSigned(x.pct_chg, 2, "%")}</b></div>
+          <div>Net Flow: <b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (Ratio ${fmtSigned(x.net_ratio, 2, "%")})</div>
+          <div>In / Out: ${fmtNum(x.inflow, 2)} / ${fmtNum(x.outflow, 2)} ${unitLabel}</div>
+          <div>Leader: ${escapeHtml(x.lead_stock || "--")} (${fmtSigned(x.lead_pct, 2, "%")})</div>
+        `;
+      }
+      return `
+        <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)}</div>
+        <div>涨跌幅：<b>${fmtSigned(x.pct_chg, 2, "%")}</b></div>
+        <div>主力净额：<b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
+        <div>流入 / 流出：${fmtNum(x.inflow, 2)} / ${fmtNum(x.outflow, 2)} ${unitLabel}</div>
+        <div>领涨股：${escapeHtml(x.lead_stock || "--")} (${fmtSigned(x.lead_pct, 2, "%")})</div>
+      `;
+    };
+    const defaultEtfTip = (x, unitLabel) => {
+      const nm = trName(x.name, x.code);
+      if (en) {
+        return `
+          <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)} (${x.code})</div>
+          <div>Last Price: <b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
+          <div>Active Net Flow: <b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (${fmtSigned(x.net_ratio, 2, "%")})</div>
+          <div>Turnover: ${fmtNum(x.turnover, 2)} ${unitLabel} · Vol Ratio: ${fmtNum(x.vol_ratio, 2)}</div>
+          <div>IOPV Prem/Disc: ${fmtSigned(x.discount_pct, 2, "%")}</div>
+        `;
+      }
+      return `
+        <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(nm)} (${x.code})</div>
+        <div>最新价：<b>${fmtNum(x.price, 3)}</b> (${fmtSigned(x.pct_chg, 2, "%")})</div>
+        <div>盘中主动净买：<b>${fmtSigned(x.net_flow, 2, " " + unitLabel)}</b> (净占比 ${fmtSigned(x.net_ratio, 2, "%")})</div>
+        <div>实时成交额：${fmtNum(x.turnover, 2)} ${unitLabel} · 量比：${fmtNum(x.vol_ratio, 2)}</div>
+        <div>IOPV 折溢价：${fmtSigned(x.discount_pct, 2, "%")}</div>
+      `;
+    };
+
+    const cfgMap = {
+      industries: {
+        chartKey: "rtIndustries",
+        domId: "chart-rt-industries",
+        rankGroupId: "rt-ind-rank-mode",
+        subId: "rt-ind-rank-sub",
+        defaultSubKey: "rt_ind_rank_sub",
+        getChartType: () => state.rtIndChartType,
+        getRankMode: () => state.rtIndRankMode,
+        items: d.industries || [],
+        tipFn: barLabelFormatter || defaultSecTip,
+      },
+      concepts: {
+        chartKey: "rtConcepts",
+        domId: "chart-rt-concepts",
+        rankGroupId: "rt-con-rank-mode",
+        subId: "rt-con-rank-sub",
+        defaultSubKey: "rt_con_rank_sub",
+        getChartType: () => state.rtConChartType,
+        getRankMode: () => state.rtConRankMode,
+        items: d.concepts || [],
+        tipFn: barLabelFormatter || defaultSecTip,
+      },
+      etfs: {
+        chartKey: "rtEtfs",
+        domId: "chart-rt-etfs",
+        rankGroupId: null,
+        subId: "rt-etf-rank-sub",
+        defaultSubKey: null,
+        getChartType: () => state.rtEtfChartType,
+        getRankMode: () => "split",
+        items: d.etfs || [],
+        tipFn: barLabelFormatter || defaultEtfTip,
+      },
+    };
+    const cfg = cfgMap[scope];
+    if (!cfg) return;
+
+    const chart = getOrInitChart(cfg.chartKey, cfg.domId);
+    const rankGroupEl = cfg.rankGroupId ? document.getElementById(cfg.rankGroupId) : null;
+    const subEl = cfg.subId ? document.getElementById(cfg.subId) : null;
+    const chartType = cfg.getChartType();
+
+    if (chartType === "bar") {
+      if (rankGroupEl) rankGroupEl.classList.remove("hidden");
+      if (subEl) {
+        if (cfg.defaultSubKey) {
+          subEl.textContent = trText(cfg.defaultSubKey, subEl.textContent);
+        } else {
+          const etfCnt = (d.etfs || []).length;
+          if (en) {
+            const mktTxt = d.market === "CN" ? "China A-Share" : "US";
+            subEl.textContent = `Tracking ${etfCnt} ${mktTxt} broad, sector, theme & macro ETFs by intraday active buying / MFM pressure (Top 10 inflow + Top 10 outflow)`;
+          } else {
+            const mktTxt = d.market === "CN" ? "A股" : "美股";
+            subEl.textContent = `监控池默认涵盖本站 ${mktTxt} 核心宽基、行业/题材及宏观锚共 ${etfCnt} 只 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前10 + 净流出前10）`;
+          }
+        }
+      }
+      if (chart) chart.hideLoading();
+      renderHorizontalFlowChart(
+        cfg.chartKey,
+        cfg.domId,
+        cfg.items,
+        d.unit,
+        d.market,
+        cfg.tipFn,
+        cfg.getRankMode(),
+        20
+      );
+      return;
+    }
+
+    // Line mode: intraday cumulative flow trend
+    if (rankGroupEl) rankGroupEl.classList.add("hidden");
+    if (subEl) {
+      subEl.textContent = trText(
+        "rt_intraday_sub",
+        "追踪当日净流入前3与净流出前3的盘中分时累计资金走向（点击图例可单独筛选）"
+      );
+    }
+
+    const targetMarket = d.market;
+    const cacheKey = `${targetMarket}:${scope}`;
+    const cached = state.rtIntradayCache[cacheKey];
+    if (cached && Date.now() - cached.ts < 60000 && cached.data?.series?.length) {
+      renderRtIntradayLineChart(cfg.chartKey, cfg.domId, cached.data, targetMarket);
+      return;
+    }
+
+    if (chart) {
+      chart.showLoading("default", {
+        text: trText("rt_intraday_loading", "加载当日分时走势中..."),
+        maskColor: "rgba(11, 16, 24, 0.65)",
+        textColor: "#cbd5e1",
+        color: "#2dd4bf",
+      });
+    }
+
+    try {
+      const res = await fetch(
+        `/api/v1/etf-flow/realtime/intraday?market=${encodeURIComponent(targetMarket)}&scope=${encodeURIComponent(scope)}`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = await res.json();
+      if (payload?.series?.length) {
+        state.rtIntradayCache[cacheKey] = { ts: Date.now(), data: payload };
+      }
+      if (cfg.getChartType() === "line" && state.rtData?.market === targetMarket) {
+        renderRtIntradayLineChart(cfg.chartKey, cfg.domId, payload, targetMarket);
+      }
+    } catch {
+      if (cfg.getChartType() === "line" && state.rtData?.market === targetMarket) {
+        renderRtIntradayLineChart(
+          cfg.chartKey,
+          cfg.domId,
+          { unit: u, times: [], series: [] },
+          targetMarket
+        );
+      }
+    }
   }
 
   function renderRtQuadrantChart(d) {
@@ -1850,6 +2121,7 @@
 
   function setGlobalMarket(market) {
     state.market = market;
+    state.rtIntradayCache = {};
     document.querySelectorAll(".market-switch-group .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.market === market);
     });
@@ -2190,6 +2462,22 @@
         btn.classList.add("active");
         state.rtConRankMode = btn.dataset.rankmode;
         if (state.rtData) renderRealtimeAll();
+      });
+    });
+
+    // Realtime chart type switches (bar vs intraday line)
+    [
+      ["#rt-ind-chart-type", "rtIndChartType", "industries"],
+      ["#rt-con-chart-type", "rtConChartType", "concepts"],
+      ["#rt-etf-chart-type", "rtEtfChartType", "etfs"],
+    ].forEach(([groupSel, stateKey, scope]) => {
+      document.querySelectorAll(`${groupSel} .seg-btn`).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(`${groupSel} .seg-btn`).forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state[stateKey] = btn.dataset.ctype === "line" ? "line" : "bar";
+          if (state.rtData) renderRtChartByScope(scope);
+        });
       });
     });
 

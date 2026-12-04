@@ -1,4 +1,4 @@
-# 天台ETF资金流 (Rooftop ETF Flow) `v1.2.1`
+# 天台ETF资金流 (Rooftop ETF Flow) `v1.3.0`
 
 **语言版本：** 中文 | [English](README.en.md)
 
