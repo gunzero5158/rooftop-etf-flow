@@ -6,11 +6,13 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.4.0";
 const CACHE_TTL_SECONDS = 30.0;
 const INTRADAY_CACHE_TTL_SECONDS = 60.0;
 const EDGE_MEM_CACHE = new Map();
 const THS_CONCEPT_QUOTE_MAP = new Map();
+const THS_CONCEPT_NAME_MAP = new Map();
+let THS_GN_MAP_LOADED_AT = 0;
 const UNIVERSE_MEM_TTL_SECONDS = 300.0;
 
 const HEADERS_BROWSER = {
@@ -1235,10 +1237,45 @@ function buildAnchoredIntradayCurve(points, targetNetFlow, preClose = null) {
   return out;
 }
 
-async function resolveThsConceptQuoteCode(boardCode) {
+async function ensureThsConceptBulkMap() {
+  const nowSec = Date.now() / 1000;
+  if (THS_GN_MAP_LOADED_AT > 0 && nowSec - THS_GN_MAP_LOADED_AT < 21600 && THS_CONCEPT_QUOTE_MAP.size > 0) {
+    return;
+  }
+  for (const proto of ["http", "https"]) {
+    try {
+      const resp = await fetch(`${proto}://q.10jqka.com.cn/gn/`, {
+        headers: { ...HEADERS_BROWSER, Referer: "http://q.10jqka.com.cn/" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!resp.ok) continue;
+      const html = decodeBuffer(await resp.arrayBuffer(), true);
+      const m = html.match(/id="gnSection"[^>]*value='([^']+)'/);
+      if (!m) continue;
+      const rawMap = JSON.parse(m[1]);
+      for (const item of Object.values(rawMap)) {
+        if (!item || typeof item !== "object") continue;
+        const pcode = String(item.platecode || "").trim();
+        const cid = String(item.cid || "").trim();
+        const pname = String(item.platename || "").trim();
+        if (pcode.startsWith("88")) {
+          if (cid) THS_CONCEPT_QUOTE_MAP.set(cid, pcode);
+          if (pname) THS_CONCEPT_NAME_MAP.set(pname, pcode);
+        }
+      }
+      THS_GN_MAP_LOADED_AT = nowSec;
+      return;
+    } catch {
+      // Try next protocol
+    }
+  }
+}
+
+async function resolveThsConceptQuoteCode(boardCode, name = "") {
+  if (boardCode && boardCode.startsWith("88")) return boardCode;
+  if (boardCode && THS_CONCEPT_QUOTE_MAP.has(boardCode)) return THS_CONCEPT_QUOTE_MAP.get(boardCode);
+  if (name && THS_CONCEPT_NAME_MAP.has(name)) return THS_CONCEPT_NAME_MAP.get(name);
   if (!boardCode) return "";
-  if (boardCode.startsWith("88")) return boardCode;
-  if (THS_CONCEPT_QUOTE_MAP.has(boardCode)) return THS_CONCEPT_QUOTE_MAP.get(boardCode);
   for (const proto of ["http", "https"]) {
     try {
       const resp = await fetch(`${proto}://q.10jqka.com.cn/gn/detail/code/${boardCode}/`, {
@@ -1250,6 +1287,7 @@ async function resolveThsConceptQuoteCode(boardCode) {
       const m = html.match(/88\d{4}/);
       if (m) {
         THS_CONCEPT_QUOTE_MAP.set(boardCode, m[0]);
+        if (name) THS_CONCEPT_NAME_MAP.set(name, m[0]);
         return m[0];
       }
     } catch {
@@ -1259,51 +1297,76 @@ async function resolveThsConceptQuoteCode(boardCode) {
   return "";
 }
 
-async function fetchThsBoardIntraday(boardCode, isConcept = false) {
-  if (!boardCode) return { tradeDate: "", points: [], preClose: null };
-  const qcode = isConcept ? await resolveThsConceptQuoteCode(boardCode) : boardCode;
-  if (!qcode) return { tradeDate: "", points: [], preClose: null };
-
-  for (const proto of ["https", "http"]) {
-    try {
-      const url = `${proto}://d.10jqka.com.cn/v4/time/bk_${qcode}/last.js`;
-      const resp = await fetch(url, {
-        headers: { ...HEADERS_BROWSER, Referer: "http://q.10jqka.com.cn/" },
-        signal: AbortSignal.timeout(6500),
-      });
-      if (!resp.ok) continue;
-      const text = await resp.text();
-      const m = text.match(/\((\{.*\})\)/);
-      if (!m) continue;
-      const obj = JSON.parse(m[1]);
-      const node = obj?.[`bk_${qcode}`] || {};
-      const rawDate = String(node.date || "").trim();
-      const tradeDate =
-        rawDate.length === 8
-          ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
-          : "";
-      const preClose = safeFloat(node.pre, 0.0) || null;
-      const rawPts = String(node.data || "")
-        .split(";")
-        .filter(Boolean);
-      const points = [];
-      for (const entry of rawPts) {
-        const cols = entry.split(",");
-        if (cols.length < 3 || cols[0].length < 4) continue;
-        const time = `${cols[0].slice(0, 2)}:${cols[0].slice(2, 4)}`;
-        const price = safeFloat(cols[1], 0.0);
-        const amount = safeFloat(cols[2], 0.0);
-        if (price > 0) points.push({ time, price, amount });
-      }
-      if (points.length > 0) return { tradeDate, points, preClose };
-    } catch {
-      // Try next protocol
-    }
+function parseThsTimeNode(node) {
+  const rawDate = String(node.date || "").trim();
+  const tradeDate =
+    rawDate.length === 8
+      ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
+      : "";
+  const preClose = safeFloat(node.pre, 0.0) || null;
+  const rawPts = String(node.data || "")
+    .split(";")
+    .filter(Boolean);
+  const points = [];
+  for (const entry of rawPts) {
+    const cols = entry.split(",");
+    if (cols.length < 3 || cols[0].length < 4) continue;
+    const time = `${cols[0].slice(0, 2)}:${cols[0].slice(2, 4)}`;
+    const price = safeFloat(cols[1], 0.0);
+    const amount = safeFloat(cols[2], 0.0);
+    if (price > 0) points.push({ time, price, amount });
   }
-  return { tradeDate: "", points: [], preClose: null };
+  return { tradeDate, points, preClose };
 }
 
-async function fetchCnEtfIntraday(code, exchange = "") {
+async function fetchThsBoardsIntradayBatch(qcodes) {
+  const unique = [...new Set((qcodes || []).filter(Boolean))];
+  const resultMap = new Map();
+  if (unique.length === 0) return resultMap;
+
+  const chunks = [];
+  for (let i = 0; i < unique.length; i += 10) {
+    chunks.push(unique.slice(i, i + 10));
+  }
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const joined = chunk.map((c) => `bk_${c}`).join(",");
+      for (const proto of ["https", "http", "https"]) {
+        try {
+          const url = `${proto}://d.10jqka.com.cn/v4/time/${joined}/last.js`;
+          const resp = await fetch(url, {
+            headers: { ...HEADERS_BROWSER, Referer: "http://q.10jqka.com.cn/" },
+            signal: AbortSignal.timeout(7000),
+          });
+          if (!resp.ok) continue;
+          const text = await resp.text();
+          const m = text.match(/\((\{.*\})\)/);
+          if (!m) continue;
+          const obj = JSON.parse(m[1]);
+          if (!obj || typeof obj !== "object") continue;
+          let matchedAny = false;
+          for (const c of chunk) {
+            const node = obj[`bk_${c}`];
+            if (node && typeof node === "object") {
+              const parsed = parseThsTimeNode(node);
+              if (parsed.points.length > 0) {
+                resultMap.set(c, parsed);
+                matchedAny = true;
+              }
+            }
+          }
+          if (matchedAny) return;
+        } catch {
+          // Try next protocol
+        }
+      }
+    })
+  );
+  return resultMap;
+}
+
+async function fetchCnEtfIntraday(code, exchange = "", allowTencentFallback = true) {
   const ex = String(exchange || "").toUpperCase();
   const prefix =
     ex === "SSE" || (ex !== "SZSE" && (code.startsWith("5") || code.startsWith("6")))
@@ -1338,6 +1401,9 @@ async function fetchCnEtfIntraday(code, exchange = "") {
   }
 
   // Fallback: Tencent minute query (diff cumulative amount)
+  if (!allowTencentFallback) {
+    return { tradeDate: "", points: [], preClose: null };
+  }
   try {
     const url = `https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}`;
     const resp = await fetch(url, {
@@ -1431,12 +1497,13 @@ async function fetchUsIntraday(symbol) {
   }
 }
 
-async function handleRealtimeIntraday(market, scope, force, env, ctx, origin) {
+async function handleRealtimeIntraday(market, scope, each, force, env, ctx, origin) {
   const m = market === "US" ? "US" : "CN";
   const sc = ["industries", "concepts", "etfs"].includes(scope) ? scope : "industries";
+  const nEach = Math.max(3, Math.min(20, Number(each) || 10));
   const nowSec = Date.now() / 1000;
-  const memKey = `rt_intraday:${m}:${sc}`;
-  const cacheKeyUrl = origin ? `${origin}/__rt_intraday_cache/${m}/${sc}` : null;
+  const memKey = `rt_intraday:${m}:${sc}:${nEach}`;
+  const cacheKeyUrl = origin ? `${origin}/__rt_intraday_cache/${m}/${sc}/${nEach}` : null;
   const edgeCache = typeof caches !== "undefined" ? caches.default : null;
 
   let cachedEntry = EDGE_MEM_CACHE.get(memKey) || null;
@@ -1481,8 +1548,8 @@ async function handleRealtimeIntraday(market, scope, force, env, ctx, origin) {
   const unit = rtPayload.unit || (m === "CN" ? "亿元" : "百万美元");
   const rawItems = [...(rtPayload[sc] || [])];
   const itemsDesc = rawItems.sort((a, b) => (b.net_flow || 0) - (a.net_flow || 0));
-  const inflows = itemsDesc.filter((x) => (x.net_flow || 0) >= 0).slice(0, 3);
-  const outflows = [...itemsDesc].reverse().filter((x) => (x.net_flow || 0) < 0).slice(0, 3);
+  const inflows = itemsDesc.filter((x) => (x.net_flow || 0) >= 0).slice(0, nEach);
+  const outflows = [...itemsDesc].reverse().filter((x) => (x.net_flow || 0) < 0).slice(0, nEach);
 
   const seen = new Set();
   const targets = [];
@@ -1505,6 +1572,7 @@ async function handleRealtimeIntraday(market, scope, force, env, ctx, origin) {
     return jsonResponse({
       market: m,
       scope: sc,
+      each: nEach,
       unit,
       trade_date: rtPayload?.session?.data_date || "",
       times: [],
@@ -1513,56 +1581,88 @@ async function handleRealtimeIntraday(market, scope, force, env, ctx, origin) {
     });
   }
 
-  const universe = await getCachedUniverse(env, nowSec);
-  const cnExchangeMap = Object.fromEntries(
-    (universe?.CN?.etfs || []).map((e) => [String(e.code), String(e.exchange || "")])
-  );
-
-  const builtRaw = await Promise.all(
-    targets.map(async ({ item, direction }) => {
-      const targetFlow = Number(item.net_flow || 0);
-      let res = { tradeDate: "", points: [], preClose: null };
-      if (m === "CN") {
-        if (sc === "etfs") {
-          const code = String(item.code || "");
-          res = await fetchCnEtfIntraday(code, cnExchangeMap[code] || "");
-        } else {
-          res = await fetchThsBoardIntraday(String(item.board_code || ""), sc === "concepts");
-          if (res.points.length > 0) {
-            const fullCurve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
-            const sampled = fullCurve.filter(
-              (_, idx) => idx % 2 === 0 || idx === fullCurve.length - 1
-            );
-            return {
-              code: String(item.code || item.name),
-              name: String(item.name || ""),
-              direction,
-              net_flow: round2(targetFlow),
-              pct_chg: round2(Number(item.pct_chg || 0)),
-              tradeDate: res.tradeDate,
-              curve: sampled,
-            };
-          }
+  let builtList = [];
+  if (m === "CN" && (sc === "industries" || sc === "concepts")) {
+    if (sc === "concepts") {
+      await ensureThsConceptBulkMap();
+    }
+    const qcodeByTarget = new Map();
+    const unresolved = [];
+    for (const { item } of targets) {
+      const tKey = String(item.code || item.name);
+      const bcode = String(item.board_code || "");
+      const name = String(item.name || "");
+      if (bcode.startsWith("88")) {
+        qcodeByTarget.set(tKey, bcode);
+      } else if (sc === "concepts") {
+        const qc =
+          (bcode && THS_CONCEPT_QUOTE_MAP.get(bcode)) ||
+          (name && THS_CONCEPT_NAME_MAP.get(name)) ||
+          "";
+        if (qc) {
+          qcodeByTarget.set(tKey, qc);
+        } else if (bcode && unresolved.length < 18) {
+          unresolved.push({ tKey, bcode, name });
         }
-      } else {
-        res = await fetchUsIntraday(String(item.code || ""));
       }
-
-      if (!res.points || res.points.length === 0) return null;
-      const curve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
-      return {
-        code: String(item.code || item.name),
+    }
+    if (unresolved.length > 0) {
+      await Promise.all(
+        unresolved.map(async ({ tKey, bcode, name }) => {
+          const qc = await resolveThsConceptQuoteCode(bcode, name);
+          if (qc) qcodeByTarget.set(tKey, qc);
+        })
+      );
+    }
+    const batchMap = await fetchThsBoardsIntradayBatch([...qcodeByTarget.values()]);
+    for (const { item, direction } of targets) {
+      const tKey = String(item.code || item.name);
+      const qc = qcodeByTarget.get(tKey) || "";
+      const res = qc ? batchMap.get(qc) : null;
+      if (!res || !res.points || res.points.length === 0) continue;
+      const targetFlow = Number(item.net_flow || 0);
+      const fullCurve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
+      const sampled = fullCurve.filter((_, idx) => idx % 2 === 0 || idx === fullCurve.length - 1);
+      builtList.push({
+        code: tKey,
         name: String(item.name || ""),
         direction,
         net_flow: round2(targetFlow),
         pct_chg: round2(Number(item.pct_chg || 0)),
         tradeDate: res.tradeDate,
-        curve,
-      };
-    })
-  );
+        curve: sampled,
+      });
+    }
+  } else {
+    const universe = await getCachedUniverse(env, nowSec);
+    const cnExchangeMap = Object.fromEntries(
+      (universe?.CN?.etfs || []).map((e) => [String(e.code), String(e.exchange || "")])
+    );
+    const allowFallback = targets.length <= 24;
+    const builtRaw = await Promise.all(
+      targets.map(async ({ item, direction }) => {
+        const targetFlow = Number(item.net_flow || 0);
+        const code = String(item.code || "");
+        const res =
+          m === "CN"
+            ? await fetchCnEtfIntraday(code, cnExchangeMap[code] || "", allowFallback)
+            : await fetchUsIntraday(code);
+        if (!res.points || res.points.length === 0) return null;
+        const curve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
+        return {
+          code: String(item.code || item.name),
+          name: String(item.name || ""),
+          direction,
+          net_flow: round2(targetFlow),
+          pct_chg: round2(Number(item.pct_chg || 0)),
+          tradeDate: res.tradeDate,
+          curve,
+        };
+      })
+    );
+    builtList = builtRaw.filter((x) => x && x.curve && x.curve.length > 0);
+  }
 
-  const builtList = builtRaw.filter((x) => x && x.curve && x.curve.length > 0);
   const timeSet = new Set();
   for (const s of builtList) {
     for (const pt of s.curve) timeSet.add(pt.time);
@@ -1592,6 +1692,7 @@ async function handleRealtimeIntraday(market, scope, force, env, ctx, origin) {
   const payload = {
     market: m,
     scope: sc,
+    each: nEach,
     unit,
     trade_date: tradeDate,
     times: allTimes,
@@ -1978,8 +2079,9 @@ export default {
     if (request.method === "GET" && pathname === "/api/v1/etf-flow/realtime/intraday") {
       const market = (searchParams.get("market") || "CN").toUpperCase();
       const rawScope = (searchParams.get("scope") || "industries").toLowerCase();
+      const each = Number(searchParams.get("each") || 10);
       const force = searchParams.get("force") === "true";
-      return handleRealtimeIntraday(market, rawScope, force, env, ctx, url.origin);
+      return handleRealtimeIntraday(market, rawScope, each, force, env, ctx, url.origin);
     }
 
     if (request.method === "GET" && pathname.startsWith("/api/v1/etf-flow/etf/")) {

@@ -26,6 +26,8 @@ FORCE_REFRESH_COOLDOWN_SECONDS = float(os.getenv("ROOFTOP_RT_FORCE_COOLDOWN", "1
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _INTRADAY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _THS_CONCEPT_QUOTE_MAP: dict[str, str] = {}
+_THS_CONCEPT_NAME_MAP: dict[str, str] = {}
+_THS_GN_MAP_LOADED_AT: float = 0.0
 _LAST_GOOD_CN_BOARDS: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _CACHE_LOCK = threading.Lock()
 _MARKET_FETCH_LOCKS: dict[str, threading.Lock] = {
@@ -1026,16 +1028,58 @@ def _build_anchored_intraday_curve(
     return out
 
 
-def _resolve_ths_concept_quote_code(sess: requests.Session, board_code: str) -> str:
-    """Resolve THS 30xxxx concept code into its 88xxxx quote board code."""
-    if not board_code:
-        return ""
-    if board_code.startswith("88"):
+def _ensure_ths_concept_bulk_map(sess: requests.Session) -> None:
+    """Populate cid->platecode and platename->platecode maps from THS /gn/ gnSection JSON (6h TTL)."""
+    global _THS_GN_MAP_LOADED_AT
+    now_ts = time.time()
+    with _CACHE_LOCK:
+        if _THS_GN_MAP_LOADED_AT > 0 and (now_ts - _THS_GN_MAP_LOADED_AT) < 21600.0 and _THS_CONCEPT_QUOTE_MAP:
+            return
+    try:
+        resp = sess.get(
+            "http://q.10jqka.com.cn/gn/",
+            headers={**HEADERS_BROWSER, "Referer": "http://q.10jqka.com.cn/"},
+            timeout=10,
+        )
+        if not resp.ok:
+            return
+        resp.encoding = resp.apparent_encoding or "gbk"
+        m = re.search(r'id="gnSection"[^>]*value=\'([^\']+)\'', resp.text)
+        if not m:
+            return
+        raw_map = json.loads(m.group(1))
+        cid_updates: dict[str, str] = {}
+        name_updates: dict[str, str] = {}
+        for item in raw_map.values():
+            if not isinstance(item, dict):
+                continue
+            pcode = str(item.get("platecode") or "").strip()
+            cid = str(item.get("cid") or "").strip()
+            pname = str(item.get("platename") or "").strip()
+            if pcode.startswith("88"):
+                if cid:
+                    cid_updates[cid] = pcode
+                if pname:
+                    name_updates[pname] = pcode
+        with _CACHE_LOCK:
+            _THS_CONCEPT_QUOTE_MAP.update(cid_updates)
+            _THS_CONCEPT_NAME_MAP.update(name_updates)
+            _THS_GN_MAP_LOADED_AT = time.time()
+    except Exception:
+        pass
+
+
+def _resolve_ths_concept_quote_code(sess: requests.Session, board_code: str, name: str = "") -> str:
+    """Resolve THS 30xxxx concept code or name into its 88xxxx quote board code."""
+    if board_code and board_code.startswith("88"):
         return board_code
     with _CACHE_LOCK:
-        cached = _THS_CONCEPT_QUOTE_MAP.get(board_code)
-    if cached:
-        return cached
+        if board_code and board_code in _THS_CONCEPT_QUOTE_MAP:
+            return _THS_CONCEPT_QUOTE_MAP[board_code]
+        if name and name in _THS_CONCEPT_NAME_MAP:
+            return _THS_CONCEPT_NAME_MAP[name]
+    if not board_code:
+        return ""
     try:
         resp = sess.get(
             f"http://q.10jqka.com.cn/gn/detail/code/{board_code}/",
@@ -1047,55 +1091,90 @@ def _resolve_ths_concept_quote_code(sess: requests.Session, board_code: str) -> 
             qcode = m.group(1)
             with _CACHE_LOCK:
                 _THS_CONCEPT_QUOTE_MAP[board_code] = qcode
+                if name:
+                    _THS_CONCEPT_NAME_MAP[name] = qcode
             return qcode
     except Exception:
         pass
     return ""
 
 
-def _fetch_ths_board_intraday(
-    board_code: str, is_concept: bool = False
-) -> tuple[str, list[tuple[str, float, float]], float | None]:
-    """Fetch THS 1-minute board intraday points for industry or concept."""
-    if not board_code:
-        return "", [], None
-    sess = _direct_session()
-    qcode = _resolve_ths_concept_quote_code(sess, board_code) if is_concept else board_code
-    if not qcode:
-        return "", [], None
+def _parse_ths_time_node(node: dict[str, Any]) -> tuple[str, list[tuple[str, float, float]], float | None]:
+    """Parse a single bk_xxxxxx node from THS d.10jqka.com.cn/v4/time/.../last.js."""
+    raw_date = str(node.get("date") or "").strip()
+    trade_date = (
+        f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}" if len(raw_date) == 8 else ""
+    )
+    pre_close = _safe_float(node.get("pre"), 0.0) or None
+    raw_pts = [x for x in str(node.get("data") or "").split(";") if x]
+    points: list[tuple[str, float, float]] = []
+    for entry in raw_pts:
+        cols = entry.split(",")
+        if len(cols) < 3 or len(cols[0]) < 4:
+            continue
+        hhmm = f"{cols[0][:2]}:{cols[0][2:4]}"
+        px = _safe_float(cols[1], 0.0)
+        amt = _safe_float(cols[2], 0.0)
+        if px > 0:
+            points.append((hhmm, px, amt))
+    return trade_date, points, pre_close
 
-    url = f"https://d.10jqka.com.cn/v4/time/bk_{qcode}/last.js"
-    try:
-        resp = sess.get(
-            url,
-            headers={**HEADERS_BROWSER, "Referer": "http://q.10jqka.com.cn/"},
-            timeout=8,
-        )
-        if not resp.ok:
-            return "", [], None
-        m = re.search(r"\((\{.*\})\)", resp.text)
-        if not m:
-            return "", [], None
-        node = json.loads(m.group(1)).get(f"bk_{qcode}") or {}
-        raw_date = str(node.get("date") or "").strip()
-        trade_date = (
-            f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}" if len(raw_date) == 8 else ""
-        )
-        pre_close = _safe_float(node.get("pre"), 0.0) or None
-        raw_pts = [x for x in str(node.get("data") or "").split(";") if x]
-        points: list[tuple[str, float, float]] = []
-        for entry in raw_pts:
-            cols = entry.split(",")
-            if len(cols) < 3 or len(cols[0]) < 4:
-                continue
-            hhmm = f"{cols[0][:2]}:{cols[0][2:4]}"
-            px = _safe_float(cols[1], 0.0)
-            amt = _safe_float(cols[2], 0.0)
-            if px > 0:
-                points.append((hhmm, px, amt))
-        return trade_date, points, pre_close
-    except Exception:
-        return "", [], None
+
+def _fetch_ths_boards_intraday_batch(
+    qcodes: list[str],
+) -> dict[str, tuple[str, list[tuple[str, float, float]], float | None]]:
+    """Batch fetch THS 1-minute board intraday points in groups of up to 10 codes with retry."""
+    unique_codes = list(dict.fromkeys(c for c in qcodes if c))
+    if not unique_codes:
+        return {}
+    results: dict[str, tuple[str, list[tuple[str, float, float]], float | None]] = {}
+
+    def _fetch_chunk(chunk: list[str]) -> dict[str, tuple[str, list[tuple[str, float, float]], float | None]]:
+        joined = ",".join(f"bk_{c}" for c in chunk)
+        out_chunk: dict[str, tuple[str, list[tuple[str, float, float]], float | None]] = {}
+        for attempt, proto in enumerate(("https", "http", "https")):
+            url = f"{proto}://d.10jqka.com.cn/v4/time/{joined}/last.js"
+            try:
+                sess = _direct_session()
+                resp = sess.get(
+                    url,
+                    headers={
+                        **HEADERS_BROWSER,
+                        "Referer": "http://q.10jqka.com.cn/",
+                        "Connection": "close",
+                    },
+                    timeout=10,
+                )
+                if not resp.ok:
+                    time.sleep(0.15 * (attempt + 1))
+                    continue
+                m = re.search(r"\((\{.*\})\)", resp.text)
+                if not m:
+                    time.sleep(0.15 * (attempt + 1))
+                    continue
+                payload = json.loads(m.group(1))
+                if not isinstance(payload, dict):
+                    continue
+                for c in chunk:
+                    node = payload.get(f"bk_{c}")
+                    if isinstance(node, dict):
+                        td, pts, pc = _parse_ths_time_node(node)
+                        if pts:
+                            out_chunk[c] = (td, pts, pc)
+                if out_chunk:
+                    return out_chunk
+            except Exception:
+                time.sleep(0.15 * (attempt + 1))
+        return out_chunk
+
+    chunks = [unique_codes[i : i + 10] for i in range(0, len(unique_codes), 10)]
+    if len(chunks) == 1:
+        results.update(_fetch_chunk(chunks[0]))
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(chunks))) as ex:
+            for part in ex.map(_fetch_chunk, chunks):
+                results.update(part)
+    return results
 
 
 def _fetch_cn_etf_intraday(
@@ -1214,12 +1293,13 @@ def _fetch_us_intraday(
 
 
 def get_realtime_intraday_series(
-    market: str = "CN", scope: str = "industries", force: bool = False
+    market: str = "CN", scope: str = "industries", each: int = 10, force: bool = False
 ) -> dict[str, Any]:
-    """Build intraday cumulative fund flow curves for Top 3 inflows + Top 3 outflows in the given scope."""
+    """Build intraday cumulative fund flow curves for Top N inflows + Top N outflows in the given scope."""
     m = "US" if market.upper() == "US" else "CN"
     sc = scope if scope in ("industries", "concepts", "etfs") else "industries"
-    cache_key = f"{m}:{sc}"
+    n_each = max(3, min(20, int(each)))
+    cache_key = f"{m}:{sc}:{n_each}"
     now_ts = time.time()
 
     if not force:
@@ -1233,8 +1313,8 @@ def get_realtime_intraday_series(
     raw_items: list[dict[str, Any]] = list(rt.get(sc) or [])
     items_desc = sorted(raw_items, key=lambda x: x.get("net_flow", 0.0), reverse=True)
 
-    inflows = [x for x in items_desc if x.get("net_flow", 0.0) >= 0][:3]
-    outflows = [x for x in reversed(items_desc) if x.get("net_flow", 0.0) < 0][:3]
+    inflows = [x for x in items_desc if x.get("net_flow", 0.0) >= 0][:n_each]
+    outflows = [x for x in reversed(items_desc) if x.get("net_flow", 0.0) < 0][:n_each]
     seen_codes: set[str] = set()
     targets: list[tuple[dict[str, Any], str]] = []
     for item in inflows:
@@ -1252,6 +1332,7 @@ def get_realtime_intraday_series(
         return {
             "market": m,
             "scope": sc,
+            "each": n_each,
             "unit": unit,
             "trade_date": (rt.get("session") or {}).get("data_date", ""),
             "times": [],
@@ -1259,64 +1340,95 @@ def get_realtime_intraday_series(
             "from_cache": False,
         }
 
-    universe = load_universe()
-    cn_exchange_map = {
-        str(e["code"]): str(e.get("exchange", "")) for e in universe.get("CN", {}).get("etfs", [])
-    }
+    built_list: list[dict[str, Any]] = []
 
-    def _worker(target_pair: tuple[dict[str, Any], str]) -> dict[str, Any] | None:
-        item, direction = target_pair
-        target_flow = float(item.get("net_flow", 0.0))
-        t_date = ""
-        pts: list[tuple[str, float, float]] = []
-        pre_c: float | None = None
+    if m == "CN" and sc in ("industries", "concepts"):
+        sess = _direct_session()
+        if sc == "concepts":
+            _ensure_ths_concept_bulk_map(sess)
 
-        if m == "CN":
-            if sc == "etfs":
-                code = str(item.get("code", ""))
-                t_date, pts, pre_c = _fetch_cn_etf_intraday(code, cn_exchange_map.get(code, ""))
-            else:
-                bcode = str(item.get("board_code") or "")
-                t_date, pts, pre_c = _fetch_ths_board_intraday(bcode, is_concept=(sc == "concepts"))
-                # Downsample 1m THS points cleanly after computing full cumulative curve
-                if pts:
-                    full_curve = _build_anchored_intraday_curve(pts, target_flow, pre_c)
-                    sampled = [
-                        pt
-                        for idx, pt in enumerate(full_curve)
-                        if idx % 2 == 0 or idx == len(full_curve) - 1
-                    ]
-                    return {
-                        "code": str(item.get("code") or item.get("name")),
-                        "name": str(item.get("name") or ""),
-                        "direction": direction,
-                        "net_flow": round(target_flow, 2),
-                        "pct_chg": round(float(item.get("pct_chg", 0.0)), 2),
-                        "trade_date": t_date,
-                        "curve": sampled,
-                    }
-        else:
-            code = str(item.get("code", ""))
-            t_date, pts, pre_c = _fetch_us_intraday(code)
+        qcode_by_target: dict[str, str] = {}
+        unresolved: list[tuple[str, str, str]] = []
+        for item, _ in targets:
+            t_key = str(item.get("code") or item.get("name"))
+            bcode = str(item.get("board_code") or "")
+            name = str(item.get("name") or "")
+            if bcode.startswith("88"):
+                qcode_by_target[t_key] = bcode
+            elif sc == "concepts":
+                with _CACHE_LOCK:
+                    qc = _THS_CONCEPT_QUOTE_MAP.get(bcode) or _THS_CONCEPT_NAME_MAP.get(name) or ""
+                if qc:
+                    qcode_by_target[t_key] = qc
+                elif bcode and len(unresolved) < 25:
+                    unresolved.append((t_key, bcode, name))
 
-        if not pts:
-            return None
-        curve = _build_anchored_intraday_curve(pts, target_flow, pre_c)
-        return {
-            "code": str(item.get("code") or item.get("name")),
-            "name": str(item.get("name") or ""),
-            "direction": direction,
-            "net_flow": round(target_flow, 2),
-            "pct_chg": round(float(item.get("pct_chg", 0.0)), 2),
-            "trade_date": t_date,
-            "curve": curve,
+        if unresolved:
+            def _res_one(args: tuple[str, str, str]) -> tuple[str, str]:
+                tk, bc, nm = args
+                return tk, _resolve_ths_concept_quote_code(sess, bc, nm)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(unresolved))) as ex:
+                for tk, qc in ex.map(_res_one, unresolved):
+                    if qc:
+                        qcode_by_target[tk] = qc
+
+        batch_map = _fetch_ths_boards_intraday_batch(list(qcode_by_target.values()))
+        for item, direction in targets:
+            t_key = str(item.get("code") or item.get("name"))
+            qc = qcode_by_target.get(t_key, "")
+            if not qc or qc not in batch_map:
+                continue
+            t_date, pts, pre_c = batch_map[qc]
+            if not pts:
+                continue
+            target_flow = float(item.get("net_flow", 0.0))
+            full_curve = _build_anchored_intraday_curve(pts, target_flow, pre_c)
+            sampled = [
+                pt for idx, pt in enumerate(full_curve) if idx % 2 == 0 or idx == len(full_curve) - 1
+            ]
+            built_list.append(
+                {
+                    "code": t_key,
+                    "name": str(item.get("name") or ""),
+                    "direction": direction,
+                    "net_flow": round(target_flow, 2),
+                    "pct_chg": round(float(item.get("pct_chg", 0.0)), 2),
+                    "trade_date": t_date,
+                    "curve": sampled,
+                }
+            )
+    else:
+        universe = load_universe()
+        cn_exchange_map = {
+            str(e["code"]): str(e.get("exchange", "")) for e in universe.get("CN", {}).get("etfs", [])
         }
 
-    built_list: list[dict[str, Any]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(targets))) as ex:
-        for res in ex.map(_worker, targets):
-            if res and res["curve"]:
-                built_list.append(res)
+        def _worker(target_pair: tuple[dict[str, Any], str]) -> dict[str, Any] | None:
+            item, direction = target_pair
+            target_flow = float(item.get("net_flow", 0.0))
+            code = str(item.get("code", ""))
+            if m == "CN":
+                t_date, pts, pre_c = _fetch_cn_etf_intraday(code, cn_exchange_map.get(code, ""))
+            else:
+                t_date, pts, pre_c = _fetch_us_intraday(code)
+            if not pts:
+                return None
+            curve = _build_anchored_intraday_curve(pts, target_flow, pre_c)
+            return {
+                "code": str(item.get("code") or item.get("name")),
+                "name": str(item.get("name") or ""),
+                "direction": direction,
+                "net_flow": round(target_flow, 2),
+                "pct_chg": round(float(item.get("pct_chg", 0.0)), 2),
+                "trade_date": t_date,
+                "curve": curve,
+            }
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(targets))) as ex:
+            for res in ex.map(_worker, targets):
+                if res and res["curve"]:
+                    built_list.append(res)
 
     all_times = sorted({t for s in built_list for t, _ in s["curve"]})
     trade_date = next((s["trade_date"] for s in built_list if s.get("trade_date")), "") or (
@@ -1346,6 +1458,7 @@ def get_realtime_intraday_series(
     payload = {
         "market": m,
         "scope": sc,
+        "each": n_each,
         "unit": unit,
         "trade_date": trade_date,
         "times": all_times,

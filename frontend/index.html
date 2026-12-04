@@ -94,7 +94,7 @@
   <!-- SEO_HEAD_END -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=1.3.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.4.0" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -512,8 +512,8 @@
         <div class="card-panel p-4 lg:col-span-6 flex flex-col">
           <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
             <div>
-              <h3 class="text-sm font-bold text-white" data-i18n="rt_ind_rank_title">【分行业】资金流向排行（展示 20 个）</h3>
-              <p class="text-[11px] text-[#8b98aa] mt-0.5" id="rt-ind-rank-sub" data-i18n="rt_ind_rank_sub">支持切换首尾各10、净流入Top20或净流出Top20</p>
+              <h3 class="text-sm font-bold text-white" data-i18n="rt_ind_rank_title">【分行业】资金流向</h3>
+              <p class="text-[11px] text-[#8b98aa] mt-0.5" id="rt-ind-rank-sub" data-i18n="rt_ind_rank_sub">展示净流入与净流出排名前列的行业板块，支持切换各10/各20及折线走势</p>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <div class="seg-group" id="rt-ind-chart-type">
@@ -521,9 +521,8 @@
                 <button class="seg-btn" data-ctype="line" data-i18n="chart_line">折线图</button>
               </div>
               <div class="seg-group" id="rt-ind-rank-mode">
-                <button class="seg-btn active" data-rankmode="split" data-i18n="rank_split">各10</button>
-                <button class="seg-btn" data-rankmode="inflow" data-i18n="rank_inflow">流入20</button>
-                <button class="seg-btn" data-rankmode="outflow" data-i18n="rank_outflow">流出20</button>
+                <button class="seg-btn active" data-each="10" data-i18n="each_10">各10</button>
+                <button class="seg-btn" data-each="20" data-i18n="each_20">各20</button>
               </div>
               <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">--</span>
             </div>
@@ -534,8 +533,8 @@
         <div class="card-panel p-4 lg:col-span-6 flex flex-col">
           <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
             <div>
-              <h3 class="text-sm font-bold text-white" data-i18n="rt_con_rank_title">【分题材 / 概念】资金流向排行（展示 20 个）</h3>
-              <p class="text-[11px] text-[#8b98aa] mt-0.5" id="rt-con-rank-sub" data-i18n="rt_con_rank_sub">已自动过滤通道/成分标签，聚焦真实交易主线题材</p>
+              <h3 class="text-sm font-bold text-white" data-i18n="rt_con_rank_title">【分题材 / 概念】资金流向</h3>
+              <p class="text-[11px] text-[#8b98aa] mt-0.5" id="rt-con-rank-sub" data-i18n="rt_con_rank_sub">已自动过滤通道/成分标签，支持切换各10/各20及盘中分时走势</p>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <div class="seg-group" id="rt-con-chart-type">
@@ -543,9 +542,8 @@
                 <button class="seg-btn" data-ctype="line" data-i18n="chart_line">折线图</button>
               </div>
               <div class="seg-group" id="rt-con-rank-mode">
-                <button class="seg-btn active" data-rankmode="split" data-i18n="rank_split">各10</button>
-                <button class="seg-btn" data-rankmode="inflow" data-i18n="rank_inflow">流入20</button>
-                <button class="seg-btn" data-rankmode="outflow" data-i18n="rank_outflow">流出20</button>
+                <button class="seg-btn active" data-each="10" data-i18n="each_10">各10</button>
+                <button class="seg-btn" data-each="20" data-i18n="each_20">各20</button>
               </div>
               <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">--</span>
             </div>
@@ -580,18 +578,22 @@
       <section class="card-panel p-4 flex flex-col">
         <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
           <div>
-            <h3 class="text-sm font-bold text-white" data-i18n="rt_etf_rank_title">监控池 ETF 盘中主动资金流排行（Top 20）</h3>
+            <h3 class="text-sm font-bold text-white" data-i18n="rt_etf_rank_title">监控池 ETF 盘中主动资金流</h3>
             <p class="text-[11px] text-[#8b98aa] mt-0.5" id="rt-etf-rank-sub">默认涵盖本站核心宽基、行业/题材及宏观锚监控池 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前10 + 净流出前10）</p>
           </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
             <div class="seg-group" id="rt-etf-chart-type">
               <button class="seg-btn active" data-ctype="bar" data-i18n="chart_bar">柱状图</button>
               <button class="seg-btn" data-ctype="line" data-i18n="chart_line">折线图</button>
             </div>
+            <div class="seg-group" id="rt-etf-rank-mode">
+              <button class="seg-btn active" data-each="10" data-i18n="each_10">各10</button>
+              <button class="seg-btn" data-each="20" data-i18n="each_20">各20</button>
+            </div>
             <span class="rt-date-tag badge-tag bg-[#1c2030] text-[#a8b5c7] border border-[#2a2e39]">--</span>
           </div>
         </div>
-        <div id="chart-rt-etfs" class="w-full h-[400px]"></div>
+        <div id="chart-rt-etfs" class="w-full h-[420px]"></div>
       </section>
 
       <!-- Realtime 3-in-1 Table -->
@@ -688,7 +690,7 @@
   </main>
 
   <footer class="zq-footer py-3.5 text-center text-xs">
-    <span data-i18n="footer_text">Rooftop ETF Flow（天台ETF资金流）v1.3.0 · 盘后份额：上交所/深交所/美股发行方与ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新</span>
+    <span data-i18n="footer_text">Rooftop ETF Flow（天台ETF资金流）v1.4.0 · 盘后份额：上交所/深交所/美股发行方与ETFdb · 实时流：同花顺/新浪/腾讯实时网关 · 每日 08:40/17:30/21:00 自动增量更新</span>
   </footer>
 
   <!-- Toast Notification -->
@@ -784,7 +786,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=1.3.0"></script>
-  <script src="/static/app.js?v=1.3.0"></script>
+  <script src="/static/i18n.js?v=1.4.0"></script>
+  <script src="/static/app.js?v=1.4.0"></script>
 </body>
 </html>

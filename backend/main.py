@@ -229,10 +229,11 @@ def api_realtime(
 def api_realtime_intraday(
     market: Literal["CN", "US"] = Query(default="CN"),
     scope: Literal["industries", "concepts", "etfs"] = Query(default="industries"),
+    each: int = Query(default=10, ge=3, le=20),
     force: bool = Query(default=False),
 ) -> dict:
     """Return intraday cumulative fund flow series for top inflows and outflows."""
-    return get_realtime_intraday_series(market=market, scope=scope, force=force)
+    return get_realtime_intraday_series(market=market, scope=scope, each=each, force=force)
 
 
 @app.get("/api/v1/etf-flow/etf/{market}/{code}")

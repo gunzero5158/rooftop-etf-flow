@@ -52,8 +52,9 @@
     rtSearch: "",
     rtSortKey: "net_flow",
     rtSortDesc: true,
-    rtIndRankMode: "split", // "split" | "inflow" | "outflow"
-    rtConRankMode: "split",
+    rtIndEach: 10, // 10 | 20
+    rtConEach: 10, // 10 | 20
+    rtEtfEach: 10, // 10 | 20
     rtIndChartType: "bar", // "bar" | "line"
     rtConChartType: "bar", // "bar" | "line"
     rtEtfChartType: "bar", // "bar" | "line"
@@ -1469,8 +1470,12 @@
     }
 
     const redUp = isPositiveRed(market);
-    const inflowPalette = redUp ? ["#f23645", "#f59e0b", "#ec4899"] : ["#089981", "#2dd4bf", "#84cc16"];
-    const outflowPalette = redUp ? ["#089981", "#38bdf8", "#a78bfa"] : ["#f23645", "#fb923c", "#a78bfa"];
+    const inflowPalette = redUp
+      ? ["#f23645", "#f59e0b", "#ec4899", "#fb7185", "#fb923c", "#f43f5e", "#e879f9", "#facc15"]
+      : ["#089981", "#2dd4bf", "#84cc16", "#34d399", "#10b981", "#22d3ee", "#a3e635", "#14b8a6"];
+    const outflowPalette = redUp
+      ? ["#089981", "#38bdf8", "#a78bfa", "#2dd4bf", "#60a5fa", "#818cf8", "#34d399", "#22d3ee"]
+      : ["#f23645", "#fb923c", "#a78bfa", "#fb7185", "#f59e0b", "#c084fc", "#f87171", "#f472b6"];
     let inIdx = 0;
     let outIdx = 0;
 
@@ -1480,10 +1485,12 @@
       const displayName = trName(s.name, s.code);
       legendNames.push(displayName);
       metaMap[displayName] = s;
-      const color =
-        s.direction === "outflow"
-          ? outflowPalette[outIdx++ % outflowPalette.length]
-          : inflowPalette[inIdx++ % inflowPalette.length];
+      const isOut = s.direction === "outflow";
+      const rankPos = isOut ? outIdx++ : inIdx++;
+      const color = isOut
+        ? outflowPalette[rankPos % outflowPalette.length]
+        : inflowPalette[rankPos % inflowPalette.length];
+      const isHighlight = rankPos < 3;
 
       const cfg = {
         name: displayName,
@@ -1491,9 +1498,21 @@
         smooth: 0.2,
         showSymbol: false,
         symbolSize: 5,
+        z: isHighlight ? 3 : 1,
         data: s.values || [],
-        lineStyle: { color, width: 2.2 },
+        lineStyle: {
+          color,
+          width: isHighlight ? 2.2 : 1.15,
+          opacity: isHighlight ? 1 : 0.38,
+        },
         itemStyle: { color },
+        emphasis: {
+          focus: "series",
+          lineStyle: { width: 2.8, opacity: 1 },
+        },
+        blur: {
+          lineStyle: { opacity: 0.1 },
+        },
       };
       if (idx === 0) {
         cfg.markLine = {
@@ -1511,6 +1530,7 @@
       {
         tooltip: {
           trigger: "axis",
+          confine: true,
           backgroundColor: "#111822",
           borderColor: "#263244",
           textStyle: { color: "#d8e1ea", fontSize: 12 },
@@ -1518,8 +1538,10 @@
             if (!params || !params.length) return "";
             const timeStr = params[0].axisValue || "";
             const dateTag = payload.trade_date ? `${payload.trade_date} ` : "";
-            const rows = [...params]
-              .sort((a, b) => Number(b.value) - Number(a.value))
+            const sorted = [...params].sort((a, b) => Number(b.value) - Number(a.value));
+            const displayList =
+              sorted.length > 12 ? [...sorted.slice(0, 6), ...sorted.slice(-6)] : sorted;
+            const rows = displayList
               .map((p) => {
                 const meta = metaMap[p.seriesName] || {};
                 const valNum = Number(p.value || 0);
@@ -1535,7 +1557,15 @@
                 `;
               })
               .join("");
-            return `<div style="font-weight:600;margin-bottom:4px;color:#fff;">${escapeHtml(dateTag + timeStr)}</div>${rows}`;
+            const extraNote =
+              sorted.length > 12
+                ? `<div style="margin-top:4px;font-size:10.5px;color:#8b98aa;border-top:1px solid #263244;padding-top:3px;">${
+                    isEn()
+                      ? `${sorted.length} series (showing top/bottom 6)`
+                      : `共 ${sorted.length} 条（展示当前时刻首尾各 6）`
+                  }</div>`
+                : "";
+            return `<div style="font-weight:600;margin-bottom:4px;color:#fff;">${escapeHtml(dateTag + timeStr)}</div>${rows}${extraNote}`;
           },
         },
         legend: {
@@ -1616,33 +1646,33 @@
       industries: {
         chartKey: "rtIndustries",
         domId: "chart-rt-industries",
-        rankGroupId: "rt-ind-rank-mode",
         subId: "rt-ind-rank-sub",
         defaultSubKey: "rt_ind_rank_sub",
+        baseHeight: "460px",
         getChartType: () => state.rtIndChartType,
-        getRankMode: () => state.rtIndRankMode,
+        getEachCount: () => state.rtIndEach,
         items: d.industries || [],
         tipFn: barLabelFormatter || defaultSecTip,
       },
       concepts: {
         chartKey: "rtConcepts",
         domId: "chart-rt-concepts",
-        rankGroupId: "rt-con-rank-mode",
         subId: "rt-con-rank-sub",
         defaultSubKey: "rt_con_rank_sub",
+        baseHeight: "460px",
         getChartType: () => state.rtConChartType,
-        getRankMode: () => state.rtConRankMode,
+        getEachCount: () => state.rtConEach,
         items: d.concepts || [],
         tipFn: barLabelFormatter || defaultSecTip,
       },
       etfs: {
         chartKey: "rtEtfs",
         domId: "chart-rt-etfs",
-        rankGroupId: null,
         subId: "rt-etf-rank-sub",
         defaultSubKey: null,
+        baseHeight: "420px",
         getChartType: () => state.rtEtfChartType,
-        getRankMode: () => "split",
+        getEachCount: () => state.rtEtfEach,
         items: d.etfs || [],
         tipFn: barLabelFormatter || defaultEtfTip,
       },
@@ -1651,12 +1681,19 @@
     if (!cfg) return;
 
     const chart = getOrInitChart(cfg.chartKey, cfg.domId);
-    const rankGroupEl = cfg.rankGroupId ? document.getElementById(cfg.rankGroupId) : null;
+    const domEl = document.getElementById(cfg.domId);
     const subEl = cfg.subId ? document.getElementById(cfg.subId) : null;
     const chartType = cfg.getChartType();
+    const each = cfg.getEachCount();
+
+    const targetHeight =
+      chartType === "bar" && each === 20 && cfg.items.length > 24 ? "820px" : cfg.baseHeight;
+    if (domEl && domEl.style.height !== targetHeight) {
+      domEl.style.height = targetHeight;
+      if (chart) chart.resize();
+    }
 
     if (chartType === "bar") {
-      if (rankGroupEl) rankGroupEl.classList.remove("hidden");
       if (subEl) {
         if (cfg.defaultSubKey) {
           subEl.textContent = trText(cfg.defaultSubKey, subEl.textContent);
@@ -1664,10 +1701,10 @@
           const etfCnt = (d.etfs || []).length;
           if (en) {
             const mktTxt = d.market === "CN" ? "China A-Share" : "US";
-            subEl.textContent = `Tracking ${etfCnt} ${mktTxt} broad, sector, theme & macro ETFs by intraday active buying / MFM pressure (Top 10 inflow + Top 10 outflow)`;
+            subEl.textContent = `Tracking ${etfCnt} ${mktTxt} broad, sector, theme & macro ETFs by intraday active buying / MFM pressure (Top ${each} inflow + Top ${each} outflow)`;
           } else {
             const mktTxt = d.market === "CN" ? "A股" : "美股";
-            subEl.textContent = `监控池默认涵盖本站 ${mktTxt} 核心宽基、行业/题材及宏观锚共 ${etfCnt} 只 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前10 + 净流出前10）`;
+            subEl.textContent = `监控池默认涵盖本站 ${mktTxt} 核心宽基、行业/题材及宏观锚共 ${etfCnt} 只 ETF（支持右上角「+ 新增标的」自定义扩展），按内外盘主动买卖差额/量价模型测算（展示净流入前${each} + 净流出前${each}）`;
           }
         }
       }
@@ -1679,23 +1716,22 @@
         d.unit,
         d.market,
         cfg.tipFn,
-        cfg.getRankMode(),
-        20
+        "split",
+        each * 2
       );
       return;
     }
 
     // Line mode: intraday cumulative flow trend
-    if (rankGroupEl) rankGroupEl.classList.add("hidden");
     if (subEl) {
       subEl.textContent = trText(
         "rt_intraday_sub",
-        "追踪当日净流入前3与净流出前3的盘中分时累计资金走向（点击图例可单独筛选）"
+        "追踪盘中分时累计资金走向：核心首尾前3高亮，其余淡色包络（悬浮聚焦 / 点图例筛选）"
       );
     }
 
     const targetMarket = d.market;
-    const cacheKey = `${targetMarket}:${scope}`;
+    const cacheKey = `${targetMarket}:${scope}:${each}`;
     const cached = state.rtIntradayCache[cacheKey];
     if (cached && Date.now() - cached.ts < 60000 && cached.data?.series?.length) {
       renderRtIntradayLineChart(cfg.chartKey, cfg.domId, cached.data, targetMarket);
@@ -1713,18 +1749,26 @@
 
     try {
       const res = await fetch(
-        `/api/v1/etf-flow/realtime/intraday?market=${encodeURIComponent(targetMarket)}&scope=${encodeURIComponent(scope)}`
+        `/api/v1/etf-flow/realtime/intraday?market=${encodeURIComponent(targetMarket)}&scope=${encodeURIComponent(scope)}&each=${each}`
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const payload = await res.json();
       if (payload?.series?.length) {
         state.rtIntradayCache[cacheKey] = { ts: Date.now(), data: payload };
       }
-      if (cfg.getChartType() === "line" && state.rtData?.market === targetMarket) {
+      if (
+        cfg.getChartType() === "line" &&
+        cfg.getEachCount() === each &&
+        state.rtData?.market === targetMarket
+      ) {
         renderRtIntradayLineChart(cfg.chartKey, cfg.domId, payload, targetMarket);
       }
     } catch {
-      if (cfg.getChartType() === "line" && state.rtData?.market === targetMarket) {
+      if (
+        cfg.getChartType() === "line" &&
+        cfg.getEachCount() === each &&
+        state.rtData?.market === targetMarket
+      ) {
         renderRtIntradayLineChart(
           cfg.chartKey,
           cfg.domId,
@@ -2446,22 +2490,19 @@
       });
     });
 
-    // Realtime Top-20 ranking mode switches (split 10+10 / inflow 20 / outflow 20)
-    document.querySelectorAll("#rt-ind-rank-mode .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#rt-ind-rank-mode .seg-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.rtIndRankMode = btn.dataset.rankmode;
-        if (state.rtData) renderRealtimeAll();
-      });
-    });
-
-    document.querySelectorAll("#rt-con-rank-mode .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#rt-con-rank-mode .seg-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.rtConRankMode = btn.dataset.rankmode;
-        if (state.rtData) renderRealtimeAll();
+    // Realtime ±10 / ±20 selector across both bar and line modes
+    [
+      ["#rt-ind-rank-mode", "rtIndEach", "industries"],
+      ["#rt-con-rank-mode", "rtConEach", "concepts"],
+      ["#rt-etf-rank-mode", "rtEtfEach", "etfs"],
+    ].forEach(([groupSel, stateKey, scope]) => {
+      document.querySelectorAll(`${groupSel} .seg-btn`).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(`${groupSel} .seg-btn`).forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state[stateKey] = Number(btn.dataset.each) === 20 ? 20 : 10;
+          if (state.rtData) renderRtChartByScope(scope);
+        });
       });
     });
 
