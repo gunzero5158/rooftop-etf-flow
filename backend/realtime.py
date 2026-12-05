@@ -16,7 +16,11 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
-from akshare.stock_feature.stock_fund_flow import _get_file_content_ths, py_mini_racer
+try:
+    # akshare >= 1.20 moved fund-flow helpers to akshare.stock.flow
+    from akshare.stock.flow.stock_fund_flow import _get_file_content_ths, py_mini_racer
+except ImportError:  # legacy akshare layout
+    from akshare.stock_feature.stock_fund_flow import _get_file_content_ths, py_mini_racer
 
 from backend.db import BASE_DIR, load_universe
 

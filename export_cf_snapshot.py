@@ -18,7 +18,6 @@ from backend.analyzer import (
     get_etf_detail_history,
 )
 from backend.db import BASE_DIR, get_latest_sync, init_db, load_universe
-from backend.realtime import build_full_ths_concept_map
 
 REPORT_PATH = BASE_DIR / "docs" / "reports" / "latest_analysis_report.md"
 OUT_PATH = BASE_DIR / "data" / "cf_kv_bulk.json"
@@ -115,6 +114,9 @@ def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
                 )
 
     try:
+        # Optional: lazy import so a third-party API change cannot block the core KV snapshot
+        from backend.realtime import build_full_ths_concept_map
+
         concept_map = build_full_ths_concept_map(max_detail_fetch=160, include_gnzjl=True)
         by_code = concept_map.get("by_code") or {}
         if len(by_code) >= 200:
