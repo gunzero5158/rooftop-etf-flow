@@ -1435,7 +1435,121 @@
     renderRealtimeTable();
   }
 
-  function renderRtIntradayLineChart(chartKey, domId, payload, market) {
+  function renderRtIntradayLegendPanel(legendDomId, chart, itemsMeta, unitLabel, market) {
+    if (!legendDomId) return;
+    const panel = document.getElementById(legendDomId);
+    if (!panel) return;
+    if (!itemsMeta || !itemsMeta.length) {
+      panel.innerHTML = "";
+      panel.classList.add("hidden");
+      return;
+    }
+
+    const en = isEn();
+    const redUp = isPositiveRed(market);
+    const inflowColor = redUp ? "#f23645" : "#089981";
+    const outflowColor = redUp ? "#089981" : "#f23645";
+
+    const inflowItems = itemsMeta
+      .filter((x) => x.direction !== "outflow")
+      .sort((a, b) => b.netFlow - a.netFlow);
+    const outflowItems = itemsMeta
+      .filter((x) => x.direction === "outflow")
+      .sort((a, b) => a.netFlow - b.netFlow);
+
+    const orderedItems = [...inflowItems, ...outflowItems];
+    const indexByName = new Map(orderedItems.map((x, i) => [x.displayName, i]));
+    const selectedMap = Object.fromEntries(orderedItems.map((x) => [x.displayName, true]));
+
+    const renderGroup = (title, titleColor, list) => {
+      if (!list.length) return "";
+      const chips = list
+        .map((item) => {
+          const idx = indexByName.get(item.displayName);
+          const cls = item.isHighlight ? "intraday-legend-chip is-top" : "intraday-legend-chip";
+          return `
+            <button type="button" class="${cls}" data-idx="${idx}" title="${escapeHtml(item.displayName)} (${fmtSigned(item.netFlow, 2, " " + unitLabel)})">
+              <span class="intraday-legend-dot" style="background:${item.color};"></span>
+              <span>${escapeHtml(item.displayName)}</span>
+              <span class="intraday-legend-val" style="color:${titleColor};">${fmtSigned(item.netFlow, 2, unitLabel)}</span>
+            </button>
+          `;
+        })
+        .join("");
+      return `
+        <div class="intraday-legend-group">
+          <div class="intraday-legend-group-title" style="color:${titleColor};">
+            <span>${escapeHtml(title)} (${list.length})</span>
+          </div>
+          <div class="intraday-legend-list">${chips}</div>
+        </div>
+      `;
+    };
+
+    const hintText = en
+      ? `All ${orderedItems.length} series (hover to highlight · click to toggle)`
+      : `全部 ${orderedItems.length} 项（悬浮高亮曲线 · 点击切换显隐）`;
+    const btnAllText = en ? "Show All" : "全部显示";
+    const btnTop3Text = en ? "Top/Btm 3" : "仅看首尾3";
+
+    panel.innerHTML = `
+      <div class="intraday-legend-bar">
+        <span>${escapeHtml(hintText)}</span>
+        <div class="intraday-legend-actions">
+          <button type="button" class="intraday-legend-act-btn" data-act="all">${escapeHtml(btnAllText)}</button>
+          <button type="button" class="intraday-legend-act-btn" data-act="top3">${escapeHtml(btnTop3Text)}</button>
+        </div>
+      </div>
+      ${renderGroup(en ? "Net Inflow" : "净流入", inflowColor, inflowItems)}
+      ${renderGroup(en ? "Net Outflow" : "净流出", outflowColor, outflowItems)}
+    `;
+    panel.classList.remove("hidden");
+
+    const chips = panel.querySelectorAll(".intraday-legend-chip");
+    chips.forEach((chip) => {
+      const idx = Number(chip.getAttribute("data-idx"));
+      const item = orderedItems[idx];
+      if (!item) return;
+      const name = item.displayName;
+      chip.addEventListener("mouseenter", () => {
+        if (selectedMap[name]) {
+          chart.dispatchAction({ type: "highlight", seriesName: name });
+        }
+      });
+      chip.addEventListener("mouseleave", () => {
+        chart.dispatchAction({ type: "downplay", seriesName: name });
+      });
+      chip.addEventListener("click", () => {
+        selectedMap[name] = !selectedMap[name];
+        chip.classList.toggle("is-muted", !selectedMap[name]);
+        chart.dispatchAction({ type: "legendToggleSelect", name });
+      });
+    });
+
+    panel.querySelector('[data-act="all"]')?.addEventListener("click", () => {
+      orderedItems.forEach((item, idx) => {
+        selectedMap[item.displayName] = true;
+        const c = panel.querySelector(`.intraday-legend-chip[data-idx="${idx}"]`);
+        if (c) c.classList.remove("is-muted");
+        chart.dispatchAction({ type: "legendSelect", name: item.displayName });
+      });
+    });
+
+    panel.querySelector('[data-act="top3"]')?.addEventListener("click", () => {
+      orderedItems.forEach((item, idx) => {
+        const keep = Boolean(item.isHighlight);
+        selectedMap[item.displayName] = keep;
+        const c = panel.querySelector(`.intraday-legend-chip[data-idx="${idx}"]`);
+        if (c) c.classList.toggle("is-muted", !keep);
+        chart.dispatchAction({
+          type: keep ? "legendSelect" : "legendUnSelect",
+          name: item.displayName,
+        });
+      });
+    });
+  }
+
+  function renderRtIntradayLineChart(chartKey, domId, payload, market, legendDomId = null) {
     const chart = getOrInitChart(chartKey, domId);
     if (!chart) return;
     chart.hideLoading();
@@ -1445,6 +1559,7 @@
     const seriesList = payload.series || [];
 
     if (!times.length || !seriesList.length) {
+      renderRtIntradayLegendPanel(legendDomId, chart, [], u, market);
       chart.setOption(
         {
           title: { show: false },
@@ -1481,6 +1596,7 @@
 
     const metaMap = {};
     const legendNames = [];
+    const legendItemsMeta = [];
     const chartSeries = seriesList.map((s, idx) => {
       const displayName = trName(s.name, s.code);
       legendNames.push(displayName);
@@ -1491,6 +1607,14 @@
         ? outflowPalette[rankPos % outflowPalette.length]
         : inflowPalette[rankPos % inflowPalette.length];
       const isHighlight = rankPos < 3;
+
+      legendItemsMeta.push({
+        displayName,
+        color,
+        direction: isOut ? "outflow" : "inflow",
+        netFlow: Number(s.net_flow || 0),
+        isHighlight,
+      });
 
       const cfg = {
         name: displayName,
@@ -1539,43 +1663,35 @@
             const timeStr = params[0].axisValue || "";
             const dateTag = payload.trade_date ? `${payload.trade_date} ` : "";
             const sorted = [...params].sort((a, b) => Number(b.value) - Number(a.value));
-            const displayList =
-              sorted.length > 12 ? [...sorted.slice(0, 6), ...sorted.slice(-6)] : sorted;
-            const rows = displayList
+            const useTwoCols = sorted.length > 14;
+            const rows = sorted
               .map((p) => {
                 const meta = metaMap[p.seriesName] || {};
                 const valNum = Number(p.value || 0);
                 const valColor = valNum >= 0 ? (redUp ? "#f23645" : "#089981") : redUp ? "#089981" : "#f23645";
                 return `
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;margin:2px 0;">
-                    <span>${p.marker}${escapeHtml(p.seriesName)}</span>
-                    <span style="font-variant-numeric:tabular-nums;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;${useTwoCols ? "font-size:11.5px;padding:1px 0;" : "margin:2px 0;"}">
+                    <span style="white-space:nowrap;">${p.marker}${escapeHtml(p.seriesName)}</span>
+                    <span style="font-variant-numeric:tabular-nums;white-space:nowrap;">
                       <b style="color:${valColor};">${fmtSigned(valNum, 2, " " + u)}</b>
-                      <span style="color:#8b98aa;font-size:11px;"> (${fmtSigned(meta.pct_chg || 0, 2, "%")})</span>
+                      <span style="color:#8b98aa;font-size:10.5px;"> (${fmtSigned(meta.pct_chg || 0, 2, "%")})</span>
                     </span>
                   </div>
                 `;
               })
               .join("");
-            const extraNote =
-              sorted.length > 12
-                ? `<div style="margin-top:4px;font-size:10.5px;color:#8b98aa;border-top:1px solid #263244;padding-top:3px;">${
-                    isEn()
-                      ? `${sorted.length} series (showing top/bottom 6)`
-                      : `共 ${sorted.length} 条（展示当前时刻首尾各 6）`
-                  }</div>`
-                : "";
-            return `<div style="font-weight:600;margin-bottom:4px;color:#fff;">${escapeHtml(dateTag + timeStr)}</div>${rows}${extraNote}`;
+            const body = useTwoCols
+              ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(168px,1fr));column-gap:16px;row-gap:2px;max-height:68vh;overflow-y:auto;">${rows}</div>`
+              : rows;
+            const countLabel = isEn() ? `${sorted.length} items` : `共 ${sorted.length} 项`;
+            return `<div style="font-weight:600;margin-bottom:5px;color:#fff;">${escapeHtml(dateTag + timeStr)} <span style="color:#8b98aa;font-weight:400;font-size:11px;">(${countLabel})</span></div>${body}`;
           },
         },
         legend: {
-          type: "scroll",
-          top: 0,
+          show: false,
           data: legendNames,
-          textStyle: { color: "#cbd5e1", fontSize: 11 },
-          pageTextStyle: { color: "#8b98aa" },
         },
-        grid: { left: 52, right: 20, top: 56, bottom: 26 },
+        grid: { left: 52, right: 20, top: 32, bottom: 26 },
         xAxis: {
           type: "category",
           data: times,
@@ -1595,6 +1711,7 @@
       },
       true
     );
+    renderRtIntradayLegendPanel(legendDomId, chart, legendItemsMeta, u, market);
   }
 
   async function renderRtChartByScope(scope, barLabelFormatter = null) {
@@ -1646,6 +1763,7 @@
       industries: {
         chartKey: "rtIndustries",
         domId: "chart-rt-industries",
+        legendDomId: "legend-rt-industries",
         subId: "rt-ind-rank-sub",
         defaultSubKey: "rt_ind_rank_sub",
         baseHeight: "460px",
@@ -1657,6 +1775,7 @@
       concepts: {
         chartKey: "rtConcepts",
         domId: "chart-rt-concepts",
+        legendDomId: "legend-rt-concepts",
         subId: "rt-con-rank-sub",
         defaultSubKey: "rt_con_rank_sub",
         baseHeight: "460px",
@@ -1668,6 +1787,7 @@
       etfs: {
         chartKey: "rtEtfs",
         domId: "chart-rt-etfs",
+        legendDomId: "legend-rt-etfs",
         subId: "rt-etf-rank-sub",
         defaultSubKey: null,
         baseHeight: "420px",
@@ -1694,6 +1814,11 @@
     }
 
     if (chartType === "bar") {
+      const legEl = cfg.legendDomId ? document.getElementById(cfg.legendDomId) : null;
+      if (legEl) {
+        legEl.classList.add("hidden");
+        legEl.innerHTML = "";
+      }
       if (subEl) {
         if (cfg.defaultSubKey) {
           subEl.textContent = trText(cfg.defaultSubKey, subEl.textContent);
@@ -1734,7 +1859,7 @@
     const cacheKey = `${targetMarket}:${scope}:${each}`;
     const cached = state.rtIntradayCache[cacheKey];
     if (cached && Date.now() - cached.ts < 60000 && cached.data?.series?.length) {
-      renderRtIntradayLineChart(cfg.chartKey, cfg.domId, cached.data, targetMarket);
+      renderRtIntradayLineChart(cfg.chartKey, cfg.domId, cached.data, targetMarket, cfg.legendDomId);
       return;
     }
 
@@ -1761,7 +1886,7 @@
         cfg.getEachCount() === each &&
         state.rtData?.market === targetMarket
       ) {
-        renderRtIntradayLineChart(cfg.chartKey, cfg.domId, payload, targetMarket);
+        renderRtIntradayLineChart(cfg.chartKey, cfg.domId, payload, targetMarket, cfg.legendDomId);
       }
     } catch {
       if (
@@ -1773,7 +1898,8 @@
           cfg.chartKey,
           cfg.domId,
           { unit: u, times: [], series: [] },
-          targetMarket
+          targetMarket,
+          cfg.legendDomId
         );
       }
     }

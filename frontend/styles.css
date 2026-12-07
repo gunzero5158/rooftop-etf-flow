@@ -506,3 +506,111 @@ table.etf-table tbody td:nth-child(3) {
   min-height: 90px;
   overflow: hidden;
 }
+
+/* Full interactive legend panel below intraday line charts */
+.intraday-legend-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(38, 50, 68, 0.75);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.intraday-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #8b98aa;
+}
+
+.intraday-legend-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.intraday-legend-act-btn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: #182231;
+  border: 1px solid #2b3a4f;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.intraday-legend-act-btn:hover {
+  border-color: var(--primary-teal);
+  background: rgba(45, 212, 191, 0.12);
+  color: #ffffff;
+}
+
+.intraday-legend-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.intraday-legend-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.intraday-legend-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+}
+
+.intraday-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(23, 27, 38, 0.9);
+  border: 1px solid rgba(42, 46, 57, 0.95);
+  color: #d8e1ea;
+  font-size: 11px;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.intraday-legend-chip.is-top {
+  border-color: rgba(148, 163, 184, 0.52);
+  background: rgba(30, 41, 59, 0.75);
+}
+
+.intraday-legend-chip:hover {
+  border-color: var(--primary-teal);
+  background: rgba(45, 212, 191, 0.12);
+  color: #ffffff;
+}
+
+.intraday-legend-chip.is-muted {
+  opacity: 0.36;
+  text-decoration: line-through;
+}
+
+.intraday-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.intraday-legend-val {
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  opacity: 0.9;
+}
