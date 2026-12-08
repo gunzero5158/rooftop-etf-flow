@@ -1,3 +1,3 @@
 """Backend package for Rooftop ETF Flow."""
 
-__version__ = "1.5.1"
+__version__ = "1.5.2"

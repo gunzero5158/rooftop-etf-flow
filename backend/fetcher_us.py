@@ -8,6 +8,7 @@ import datetime as dt
 import html
 import io
 import json
+import os
 import re
 import time
 import urllib.parse
@@ -17,10 +18,13 @@ import openpyxl
 import requests
 
 from backend.db import (
+    BASE_DIR,
     get_conn,
     init_db,
     load_universe,
     log_sync,
+    seed_etf_daily_missing,
+    seed_etf_latest_aum_missing,
     update_etf_latest_aum,
     upsert_etf_daily,
     upsert_index_daily,
@@ -28,6 +32,7 @@ from backend.db import (
 
 TZ_UTC = dt.timezone.utc
 TZ_NY = dt.timezone(dt.timedelta(hours=-5))
+US_HISTORY_SEED_PATH = BASE_DIR / "config" / "us_flow_history_seed.json"
 HEADERS_US = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -691,9 +696,118 @@ def _fetch_single_us_etf(
     return code, rows, latest_aum
 
 
+def _seed_us_history_from_file() -> int:
+    """Load repository baseline US ETF flow history to fill empty slots without overwriting newer data."""
+    if not US_HISTORY_SEED_PATH.exists():
+        return 0
+    try:
+        payload = json.loads(US_HISTORY_SEED_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    if not isinstance(payload, dict):
+        return 0
+
+    raw_rows = payload.get("rows") or []
+    seed_rows: list[dict[str, Any]] = []
+    for r in raw_rows:
+        if not isinstance(r, dict):
+            continue
+        code = str(r.get("code") or "").strip().upper()
+        trade_date = str(r.get("trade_date") or "").strip()
+        if not code or not trade_date:
+            continue
+        seed_rows.append({"market": "US", **r, "code": code, "trade_date": trade_date})
+
+    inserted = seed_etf_daily_missing(seed_rows) if seed_rows else 0
+    latest_aum_map = payload.get("latest_aum") or {}
+    if isinstance(latest_aum_map, dict):
+        for code, val in latest_aum_map.items():
+            try:
+                num = float(val)
+            except (TypeError, ValueError):
+                continue
+            if num > 0:
+                seed_etf_latest_aum_missing("US", str(code).upper(), num)
+    return inserted
+
+
+def _backfill_us_history_from_live_api(etf_codes: list[str]) -> int:
+    """Backfill missing non-SPDR US ETF history from the public endpoint when CI cache lacks recent rows."""
+    candidates = [c for c in etf_codes if c.upper() not in SSGA_TICKERS]
+    if not candidates:
+        return 0
+
+    cutoff_recent = (dt.date.today() - dt.timedelta(days=14)).strftime("%Y-%m-%d")
+    need_backfill: list[str] = []
+    placeholders = ",".join("?" for _ in candidates)
+    with get_conn() as conn:
+        stats_rows = conn.execute(
+            f"""
+            SELECT code,
+                   SUM(CASE WHEN net_flow IS NOT NULL THEN 1 ELSE 0 END) AS flow_cnt,
+                   MAX(CASE WHEN net_flow IS NOT NULL THEN trade_date ELSE '' END) AS max_flow_date
+            FROM etf_daily
+            WHERE market = 'US' AND code IN ({placeholders})
+            GROUP BY code
+            """,
+            candidates,
+        ).fetchall()
+        stats_map = {r["code"]: (int(r["flow_cnt"] or 0), str(r["max_flow_date"] or "")) for r in stats_rows}
+
+    for code in candidates:
+        flow_cnt, max_d = stats_map.get(code, (0, ""))
+        if flow_cnt < 30 or max_d < cutoff_recent:
+            need_backfill.append(code)
+
+    if not need_backfill:
+        return 0
+
+    base_url = os.getenv("ROOFTOP_SEED_BASE_URL", "https://flow.rooftopquant.com").rstrip("/")
+    all_rows: list[dict[str, Any]] = []
+    for code in need_backfill:
+        url = f"{base_url}/api/v1/etf-flow/etf/US/{urllib.parse.quote(code)}"
+        resp = _request_with_fallback(url, timeout=10, retries=1)
+        if resp is None:
+            continue
+        try:
+            data = resp.json()
+        except Exception:
+            continue
+        meta_aum = _to_float_cell((data.get("meta") or {}).get("latest_aum"))
+        if meta_aum and meta_aum > 0:
+            seed_etf_latest_aum_missing("US", code, meta_aum)
+        for h in data.get("history") or []:
+            if not isinstance(h, dict):
+                continue
+            d_str = str(h.get("trade_date") or "").strip()
+            if not d_str:
+                continue
+            if h.get("net_flow") is None and h.get("shares") is None:
+                continue
+            all_rows.append(
+                {
+                    "market": "US",
+                    "code": code,
+                    "trade_date": d_str,
+                    "close": h.get("close"),
+                    "pct_chg": h.get("pct_chg"),
+                    "volume": h.get("volume"),
+                    "amount": h.get("amount"),
+                    "nav": h.get("nav"),
+                    "shares": h.get("shares"),
+                    "share_chg": h.get("share_chg"),
+                    "net_flow": h.get("net_flow"),
+                    "aum": h.get("aum"),
+                    "shares_source": h.get("shares_source"),
+                }
+            )
+    return seed_etf_daily_missing(all_rows) if all_rows else 0
+
+
 def sync_us_data(lookback_days: int = 85, target_codes: list[str] | None = None) -> dict[str, Any]:
     """Synchronize US benchmark indices, ETF prices, official issuer/ETFdb flows ($M), and AUM."""
     init_db()
+    _seed_us_history_from_file()
     universe = load_universe()
     us_cfg = universe["US"]
     indices = us_cfg["indices"]
@@ -703,6 +817,8 @@ def sync_us_data(lookback_days: int = 85, target_codes: list[str] | None = None)
         etfs = [e for e in all_etfs if e["code"] in target_set]
     else:
         etfs = all_etfs
+
+    _backfill_us_history_from_live_api([e["code"] for e in etfs])
 
     # 1. Fetch US benchmark indices
     index_rows: list[dict[str, Any]] = []

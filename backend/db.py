@@ -226,12 +226,73 @@ def upsert_etf_daily(rows: list[dict[str, Any]]) -> int:
     return len(rows)
 
 
+def seed_etf_daily_missing(rows: list[dict[str, Any]]) -> int:
+    """Backfill historical etf_daily rows, preserving any existing non-null columns."""
+    if not rows:
+        return 0
+    defaults = {
+        "close": None,
+        "pct_chg": None,
+        "volume": None,
+        "amount": None,
+        "nav": None,
+        "shares": None,
+        "share_chg": None,
+        "net_flow": None,
+        "aum": None,
+        "shares_source": None,
+    }
+    normalized_rows = [{**defaults, **row} for row in rows]
+    with get_conn() as conn:
+        conn.executemany(
+            """
+            INSERT INTO etf_daily (
+                market, code, trade_date, close, pct_chg, volume, amount,
+                nav, shares, share_chg, net_flow, aum, shares_source
+            )
+            VALUES (
+                :market, :code, :trade_date, :close, :pct_chg, :volume, :amount,
+                :nav, :shares, :share_chg, :net_flow, :aum, :shares_source
+            )
+            ON CONFLICT(market, code, trade_date) DO UPDATE SET
+                close = COALESCE(etf_daily.close, excluded.close),
+                pct_chg = COALESCE(etf_daily.pct_chg, excluded.pct_chg),
+                volume = COALESCE(etf_daily.volume, excluded.volume),
+                amount = COALESCE(etf_daily.amount, excluded.amount),
+                nav = COALESCE(etf_daily.nav, excluded.nav),
+                shares = COALESCE(etf_daily.shares, excluded.shares),
+                share_chg = COALESCE(etf_daily.share_chg, excluded.share_chg),
+                net_flow = COALESCE(etf_daily.net_flow, excluded.net_flow),
+                aum = COALESCE(etf_daily.aum, excluded.aum),
+                shares_source = COALESCE(etf_daily.shares_source, excluded.shares_source)
+            """,
+            normalized_rows,
+        )
+    return len(rows)
+
+
 def update_etf_latest_aum(market: str, code: str, latest_aum: float) -> None:
     """Update cached latest AUM in etf_meta."""
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with get_conn() as conn:
         conn.execute(
             "UPDATE etf_meta SET latest_aum = ?, updated_at = ? WHERE market = ? AND code = ?",
+            (latest_aum, now_str, market, code),
+        )
+
+
+def seed_etf_latest_aum_missing(market: str, code: str, latest_aum: float) -> None:
+    """Populate latest_aum in etf_meta only when currently null or non-positive."""
+    if not latest_aum or latest_aum <= 0:
+        return
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE etf_meta
+            SET latest_aum = ?, updated_at = ?
+            WHERE market = ? AND code = ? AND (latest_aum IS NULL OR latest_aum <= 0)
+            """,
             (latest_aum, now_str, market, code),
         )
 

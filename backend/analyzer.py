@@ -775,7 +775,7 @@ def get_etf_detail_history(market: str, code: str, limit: int = 90) -> dict[str,
             return None
         rows = conn.execute(
             """
-            SELECT trade_date, close, pct_chg, volume, amount, nav, shares, share_chg, net_flow, aum
+            SELECT trade_date, close, pct_chg, volume, amount, nav, shares, share_chg, net_flow, aum, shares_source
             FROM etf_daily
             WHERE market = ? AND code = ?
             ORDER BY trade_date DESC
