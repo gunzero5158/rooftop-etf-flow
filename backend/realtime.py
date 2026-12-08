@@ -415,7 +415,9 @@ def _get_cn_industries_and_concepts() -> tuple[list[dict[str, Any]], list[dict[s
         ]
         con_src = "新浪"
 
-    source = f"{ind_src}行业 + {con_src}题材" if ind_src != con_src else f"{ind_src}实时资金流"
+    # Public-facing label stays vendor-neutral; ind_src/con_src are kept for internal fallback tracking only.
+    cached = "缓存" in ind_src or "缓存" in con_src
+    source = "公开行情接口 · 板块资金流（含缓存）" if cached else "公开行情接口 · 板块资金流"
     return industries, concepts, source
 
 
@@ -840,9 +842,9 @@ def _build_realtime_insights(
         )
 
     method_note = (
-        "行业/概念为同花顺/新浪主力净额；场内ETF采用内外盘主动买卖额口径"
+        "行业/概念为公开行情接口主力净额；场内ETF采用内外盘主动买卖额口径"
         if market == "CN"
-        else "基于腾讯实时行情与日内量价资金流乘数（MFM × 成交额）测算"
+        else "基于公开实时行情与日内量价资金流乘数（MFM × 成交额）测算"
     )
     tag = session_info.get("short_tag", "")
 
@@ -927,7 +929,7 @@ def get_realtime_flow_data(market: str = "CN", force: bool = False) -> dict[str,
             unit = "百万美元"
             currency = "USD"
             indices, industries, concepts, etfs, quote_time = _get_us_realtime_all()
-            source = "腾讯美股实时行情 + 日内资金流模型 (MFM)"
+            source = "公开行情接口 · 日内资金流模型 (MFM)"
 
         if not quote_time:
             quote_time = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")

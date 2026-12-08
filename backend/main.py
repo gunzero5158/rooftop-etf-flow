@@ -484,7 +484,7 @@ if FRONTEND_DIR.exists():
         html = re.sub(r"<!-- SEO_FAQ_START -->[\s\S]*?<!-- SEO_FAQ_END -->", _EN_SEO_FAQ, html, count=1)
         html = re.sub(
             r'<span data-i18n="footer_text">[\s\S]*?</span>',
-            f'<span data-i18n="footer_text">Rooftop ETF Flow v{__version__} · Post-Market Shares: SSE / SZSE / ETFdb · Intraday Flow: Eastmoney / Sina / Tencent / Yahoo Finance · Auto-sync 08:40 / 17:30 / 21:00 BJT</span>',
+            f'<span data-i18n="footer_text">Rooftop ETF Flow v{__version__} · Post-Market Shares: SSE / SZSE / ETFdb · Intraday Flow: Public Quote APIs + Model Estimates · Auto-sync 08:40 / 17:30 / 21:00 BJT</span>',
             html,
             count=1,
         )

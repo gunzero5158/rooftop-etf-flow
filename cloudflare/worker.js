@@ -730,8 +730,9 @@ async function getCnIndustriesAndConcepts(prevPayload) {
     conSrc = concepts.length > 0 ? "新浪" : "无数据";
   }
 
-  const source =
-    indSrc === conSrc ? `${indSrc}实时资金流` : `行业:${indSrc} / 题材:${conSrc}`;
+  // Public-facing label stays vendor-neutral; indSrc/conSrc are kept for internal fallback tracking only.
+  const noData = indSrc === "无数据" && conSrc === "无数据";
+  const source = noData ? "公开行情接口 · 暂无数据" : "公开行情接口 · 板块资金流";
   return { industries, concepts, source };
 }
 
@@ -1049,8 +1050,8 @@ function buildRealtimeInsights(market, unit, indices, industries, concepts, etfs
 
   const methodNote =
     market === "CN"
-      ? "行业/概念为同花顺/新浪主力净额；场内ETF采用内外盘主动买卖额口径"
-      : "基于腾讯实时行情与日内量价资金流乘数（MFM × 成交额）测算";
+      ? "行业/概念为公开行情接口主力净额；场内ETF采用内外盘主动买卖额口径"
+      : "基于公开实时行情与日内量价资金流乘数（MFM × 成交额）测算";
   const tag = sessionInfo.short_tag || "";
 
   return [
@@ -1157,7 +1158,7 @@ async function handleRealtime(market, force, env, ctx, origin) {
     concepts = usRes.concepts;
     etfs = usRes.etfs;
     quoteTime = usRes.quoteTime;
-    source = "腾讯美股实时行情 + 日内资金流模型 (MFM)";
+    source = "公开行情接口 · 日内资金流模型 (MFM)";
   }
 
   const cnNow = getZonedNowParts("Asia/Shanghai");
@@ -1929,7 +1930,7 @@ function localizeIndexHtmlToEn(rawHtml) {
     )
     .replace(
       /<span data-i18n="footer_text">[\s\S]*?<\/span>/,
-      `<span data-i18n="footer_text">Rooftop ETF Flow v${APP_VERSION} · Post-Market Shares: SSE / SZSE / ETFdb · Intraday Flow: Eastmoney / Sina / Tencent / Yahoo Finance · Auto-sync 08:40 / 17:30 / 21:00 BJT</span>`
+      `<span data-i18n="footer_text">Rooftop ETF Flow v${APP_VERSION} · Post-Market Shares: SSE / SZSE / ETFdb · Intraday Flow: Public Quote APIs + Model Estimates · Auto-sync 08:40 / 17:30 / 21:00 BJT</span>`
     );
   return html;
 }
