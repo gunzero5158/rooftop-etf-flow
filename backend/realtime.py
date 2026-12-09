@@ -1325,19 +1325,19 @@ def _parse_ths_time_node(node: dict[str, Any]) -> tuple[str, list[tuple[str, flo
 def _fetch_ths_boards_intraday_batch(
     qcodes: list[str],
 ) -> dict[str, tuple[str, list[tuple[str, float, float]], float | None]]:
-    """Batch fetch THS 1-minute board intraday points in groups of up to 10 codes with retry."""
+    """Sequentially fetch THS 1-minute board intraday points with backoff and split-half backfill."""
     unique_codes = list(dict.fromkeys(c for c in qcodes if c))
     if not unique_codes:
         return {}
     results: dict[str, tuple[str, list[tuple[str, float, float]], float | None]] = {}
 
-    def _fetch_chunk(chunk: list[str]) -> dict[str, tuple[str, list[tuple[str, float, float]], float | None]]:
+    def _try_chunk(chunk: list[str]) -> dict[str, tuple[str, list[tuple[str, float, float]], float | None]]:
         joined = ",".join(f"bk_{c}" for c in chunk)
         out_chunk: dict[str, tuple[str, list[tuple[str, float, float]], float | None]] = {}
+        sess = _direct_session()
         for attempt, proto in enumerate(("https", "http", "https")):
             url = f"{proto}://d.10jqka.com.cn/v4/time/{joined}/last.js"
             try:
-                sess = _direct_session()
                 resp = sess.get(
                     url,
                     headers={
@@ -1345,17 +1345,18 @@ def _fetch_ths_boards_intraday_batch(
                         "Referer": "http://q.10jqka.com.cn/",
                         "Connection": "close",
                     },
-                    timeout=10,
+                    timeout=8,
                 )
                 if not resp.ok:
-                    time.sleep(0.15 * (attempt + 1))
+                    time.sleep(0.2 * (attempt + 1))
                     continue
                 m = re.search(r"\((\{.*\})\)", resp.text)
                 if not m:
-                    time.sleep(0.15 * (attempt + 1))
+                    time.sleep(0.2 * (attempt + 1))
                     continue
                 payload = json.loads(m.group(1))
                 if not isinstance(payload, dict):
+                    time.sleep(0.2 * (attempt + 1))
                     continue
                 for c in chunk:
                     node = payload.get(f"bk_{c}")
@@ -1366,16 +1367,22 @@ def _fetch_ths_boards_intraday_batch(
                 if out_chunk:
                     return out_chunk
             except Exception:
-                time.sleep(0.15 * (attempt + 1))
+                time.sleep(0.2 * (attempt + 1))
         return out_chunk
 
-    chunks = [unique_codes[i : i + 10] for i in range(0, len(unique_codes), 10)]
-    if len(chunks) == 1:
-        results.update(_fetch_chunk(chunks[0]))
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(chunks))) as ex:
-            for part in ex.map(_fetch_chunk, chunks):
-                results.update(part)
+    # Pass 1: sequential batches of 10 with gentle pacing to avoid THS 502 rate-limits
+    for idx, i in enumerate(range(0, len(unique_codes), 10)):
+        if idx > 0:
+            time.sleep(0.10)
+        results.update(_try_chunk(unique_codes[i : i + 10]))
+
+    # Pass 2: split-half (chunk=5) backfill for any missing codes
+    missing = [c for c in unique_codes if c not in results]
+    if missing:
+        for idx, i in enumerate(range(0, len(missing), 5)):
+            if idx > 0:
+                time.sleep(0.18)
+            results.update(_try_chunk(missing[i : i + 5]))
     return results
 
 
@@ -1505,14 +1512,13 @@ def get_realtime_intraday_series(
     now_ts = time.time()
     cur_ttl = _compute_intraday_cache_ttl_seconds(m)
 
-    if not force:
-        with _CACHE_LOCK:
-            cached = _INTRADAY_CACHE.get(cache_key)
-            if cached:
-                cached_ts, cached_ttl, cached_payload = cached
-                effective_ttl = min(cached_ttl, float(cur_ttl))
-                if (now_ts - cached_ts) < effective_ttl:
-                    return {**cached_payload, "from_cache": True, "cache_ttl": int(effective_ttl)}
+    with _CACHE_LOCK:
+        prev_cached = _INTRADAY_CACHE.get(cache_key)
+    if not force and prev_cached:
+        cached_ts, cached_ttl, cached_payload = prev_cached
+        effective_ttl = min(cached_ttl, float(cur_ttl))
+        if (now_ts - cached_ts) < effective_ttl:
+            return {**cached_payload, "from_cache": True, "cache_ttl": int(effective_ttl)}
 
     rt = get_realtime_flow_data(market=m, force=False)
     unit = rt.get("unit", "亿元" if m == "CN" else "百万美元")
@@ -1579,7 +1585,25 @@ def get_realtime_intraday_series(
                     if qc:
                         qcode_by_target[tk] = qc
 
-        batch_map = _fetch_ths_boards_intraday_batch(list(qcode_by_target.values()))
+        in_qcodes: list[str] = []
+        out_qcodes: list[str] = []
+        for item, direction in targets:
+            t_key = str(item.get("code") or item.get("name"))
+            qc = qcode_by_target.get(t_key, "")
+            if not qc:
+                continue
+            if direction == "outflow":
+                out_qcodes.append(qc)
+            else:
+                in_qcodes.append(qc)
+        interleaved_qcodes: list[str] = []
+        for i in range(max(len(in_qcodes), len(out_qcodes))):
+            if i < len(in_qcodes):
+                interleaved_qcodes.append(in_qcodes[i])
+            if i < len(out_qcodes):
+                interleaved_qcodes.append(out_qcodes[i])
+
+        batch_map = _fetch_ths_boards_intraday_batch(interleaved_qcodes)
         for item, direction in targets:
             t_key = str(item.get("code") or item.get("name"))
             qc = qcode_by_target.get(t_key, "")
@@ -1662,6 +1686,30 @@ def get_realtime_intraday_series(
         )
 
     write_ttl = _compute_intraday_cache_ttl_seconds(m)
+    expected_in = sum(1 for _, d in targets if d != "outflow")
+    expected_out = sum(1 for _, d in targets if d == "outflow")
+    actual_in = sum(1 for s in series_out if s.get("direction") != "outflow")
+    actual_out = sum(1 for s in series_out if s.get("direction") == "outflow")
+    is_healthy = (
+        len(series_out) > 0
+        and (expected_in == 0 or actual_in > 0)
+        and (expected_out == 0 or actual_out > 0)
+        and len(series_out) >= max(1, int(len(targets) * 0.75))
+    )
+
+    if not is_healthy and prev_cached:
+        prev_payload = prev_cached[2]
+        prev_series = prev_payload.get("series") or []
+        prev_in = sum(1 for s in prev_series if s.get("direction") != "outflow")
+        prev_out = sum(1 for s in prev_series if s.get("direction") == "outflow")
+        if (
+            prev_payload.get("trade_date") == trade_date
+            and len(prev_series) > len(series_out)
+            and (expected_in == 0 or prev_in > 0)
+            and (expected_out == 0 or prev_out > 0)
+        ):
+            return {**prev_payload, "from_cache": True, "cache_ttl": write_ttl}
+
     payload = {
         "market": m,
         "scope": sc,
@@ -1673,7 +1721,7 @@ def get_realtime_intraday_series(
         "cache_ttl": write_ttl,
         "from_cache": False,
     }
-    if series_out:
+    if is_healthy:
         with _CACHE_LOCK:
             _INTRADAY_CACHE[cache_key] = (time.time(), float(write_ttl), payload)
     return payload

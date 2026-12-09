@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.5.2";
+const APP_VERSION = "1.5.3";
 const CACHE_TTL_SECONDS = 30.0;
 const INTRADAY_CACHE_TTL_SECONDS = 60.0;
 const INTRADAY_CLOSED_MAX_TTL_SECONDS = 3600.0;
@@ -1382,50 +1382,79 @@ function parseThsTimeNode(node) {
   return { tradeDate, points, preClose };
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function fetchThsBoardsIntradayBatch(qcodes) {
   const unique = [...new Set((qcodes || []).filter(Boolean))];
   const resultMap = new Map();
   if (unique.length === 0) return resultMap;
 
+  async function tryChunk(chunk) {
+    const joined = chunk.map((c) => `bk_${c}`).join(",");
+    const protos = ["https", "http", "https"];
+    for (let attempt = 0; attempt < protos.length; attempt++) {
+      const proto = protos[attempt];
+      try {
+        const url = `${proto}://d.10jqka.com.cn/v4/time/${joined}/last.js`;
+        const resp = await fetch(url, {
+          headers: { ...HEADERS_BROWSER, Referer: "http://q.10jqka.com.cn/" },
+          signal: AbortSignal.timeout(6500),
+        });
+        if (!resp.ok) {
+          await sleep(180 * (attempt + 1));
+          continue;
+        }
+        const text = await resp.text();
+        const m = text.match(/\((\{.*\})\)/);
+        if (!m) {
+          await sleep(180 * (attempt + 1));
+          continue;
+        }
+        const obj = JSON.parse(m[1]);
+        if (!obj || typeof obj !== "object") {
+          await sleep(180 * (attempt + 1));
+          continue;
+        }
+        let matchedAny = false;
+        for (const c of chunk) {
+          const node = obj[`bk_${c}`];
+          if (node && typeof node === "object") {
+            const parsed = parseThsTimeNode(node);
+            if (parsed.points.length > 0) {
+              resultMap.set(c, parsed);
+              matchedAny = true;
+            }
+          }
+        }
+        if (matchedAny) return;
+      } catch {
+        await sleep(180 * (attempt + 1));
+      }
+    }
+  }
+
+  // Pass 1: sequential batches of 10 with gentle delay to avoid THS 502 spikes
   const chunks = [];
   for (let i = 0; i < unique.length; i += 10) {
     chunks.push(unique.slice(i, i + 10));
   }
+  for (let i = 0; i < chunks.length; i++) {
+    if (i > 0) await sleep(100);
+    await tryChunk(chunks[i]);
+  }
 
-  await Promise.all(
-    chunks.map(async (chunk) => {
-      const joined = chunk.map((c) => `bk_${c}`).join(",");
-      for (const proto of ["https", "http", "https"]) {
-        try {
-          const url = `${proto}://d.10jqka.com.cn/v4/time/${joined}/last.js`;
-          const resp = await fetch(url, {
-            headers: { ...HEADERS_BROWSER, Referer: "http://q.10jqka.com.cn/" },
-            signal: AbortSignal.timeout(7000),
-          });
-          if (!resp.ok) continue;
-          const text = await resp.text();
-          const m = text.match(/\((\{.*\})\)/);
-          if (!m) continue;
-          const obj = JSON.parse(m[1]);
-          if (!obj || typeof obj !== "object") continue;
-          let matchedAny = false;
-          for (const c of chunk) {
-            const node = obj[`bk_${c}`];
-            if (node && typeof node === "object") {
-              const parsed = parseThsTimeNode(node);
-              if (parsed.points.length > 0) {
-                resultMap.set(c, parsed);
-                matchedAny = true;
-              }
-            }
-          }
-          if (matchedAny) return;
-        } catch {
-          // Try next protocol
-        }
-      }
-    })
-  );
+  // Pass 2: split-half (chunk=5, max 4 chunks) backfill for missing codes
+  const missing = unique.filter((c) => !resultMap.has(c));
+  if (missing.length > 0) {
+    const retryChunks = [];
+    for (let i = 0; i < missing.length && retryChunks.length < 4; i += 5) {
+      retryChunks.push(missing.slice(i, i + 5));
+    }
+    for (let i = 0; i < retryChunks.length; i++) {
+      if (i > 0) await sleep(180);
+      await tryChunk(retryChunks[i]);
+    }
+  }
   return resultMap;
 }
 
@@ -1680,7 +1709,22 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
         })
       );
     }
-    const batchMap = await fetchThsBoardsIntradayBatch([...qcodeByTarget.values()]);
+    const inQcodes = [];
+    const outQcodes = [];
+    for (const { item, direction } of targets) {
+      const tKey = String(item.code || item.name);
+      const qc = qcodeByTarget.get(tKey) || "";
+      if (!qc) continue;
+      if (direction === "outflow") outQcodes.push(qc);
+      else inQcodes.push(qc);
+    }
+    const interleavedQcodes = [];
+    const maxDirLen = Math.max(inQcodes.length, outQcodes.length);
+    for (let i = 0; i < maxDirLen; i++) {
+      if (i < inQcodes.length) interleavedQcodes.push(inQcodes[i]);
+      if (i < outQcodes.length) interleavedQcodes.push(outQcodes[i]);
+    }
+    const batchMap = await fetchThsBoardsIntradayBatch(interleavedQcodes);
     for (const { item, direction } of targets) {
       const tKey = String(item.code || item.name);
       const qc = qcodeByTarget.get(tKey) || "";
@@ -1756,6 +1800,30 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
   });
 
   const writeTtl = computeIntradayCacheTtlSeconds(m);
+  const expectedIn = inflows.length;
+  const expectedOut = outflows.length;
+  const actualIn = seriesOut.filter((s) => s.direction !== "outflow").length;
+  const actualOut = seriesOut.filter((s) => s.direction === "outflow").length;
+  const isHealthy =
+    seriesOut.length > 0 &&
+    (expectedIn === 0 || actualIn > 0) &&
+    (expectedOut === 0 || actualOut > 0) &&
+    seriesOut.length >= Math.max(1, Math.floor(targets.length * 0.75));
+
+  if (!isHealthy && cachedEntry?.payload?.series?.length) {
+    const prevSeries = cachedEntry.payload.series;
+    const prevIn = prevSeries.filter((s) => s.direction !== "outflow").length;
+    const prevOut = prevSeries.filter((s) => s.direction === "outflow").length;
+    if (
+      cachedEntry.payload.trade_date === tradeDate &&
+      prevSeries.length > seriesOut.length &&
+      (expectedIn === 0 || prevIn > 0) &&
+      (expectedOut === 0 || prevOut > 0)
+    ) {
+      return jsonResponse({ ...cachedEntry.payload, from_cache: true, cache_ttl: writeTtl });
+    }
+  }
+
   const payload = {
     market: m,
     scope: sc,
@@ -1768,7 +1836,7 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
     from_cache: false,
   };
 
-  if (seriesOut.length > 0) {
+  if (isHealthy) {
     const entry = { ts: Date.now() / 1000, ttl: writeTtl, payload };
     EDGE_MEM_CACHE.set(memKey, entry);
     if (edgeCache && cacheKeyUrl) {
