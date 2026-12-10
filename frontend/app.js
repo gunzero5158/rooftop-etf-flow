@@ -172,6 +172,17 @@
     return "text-[#8b98aa]";
   }
 
+  function makeFlowLegendGradient() {
+    const posColor = isPositiveRed() ? "#f23645" : "#089981";
+    const negColor = isPositiveRed() ? "#089981" : "#f23645";
+    return new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+      { offset: 0, color: posColor },
+      { offset: 0.49, color: posColor },
+      { offset: 0.51, color: negColor },
+      { offset: 1, color: negColor },
+    ]);
+  }
+
   function fmtSigned(val, decimals = 2, suffix = "") {
     if (val === null || val === undefined || Number.isNaN(val)) return "--";
     const num = Number(val);
@@ -626,7 +637,7 @@
           {
             name: barSeriesName,
             type: "bar",
-            itemStyle: { color: "#8b98aa" },
+            itemStyle: { color: makeFlowLegendGradient() },
             data: barData,
             barMaxWidth: 14,
             markArea: { silent: true, data: markAreaData },
@@ -1668,7 +1679,7 @@
               .map((p) => {
                 const meta = metaMap[p.seriesName] || {};
                 const valNum = Number(p.value || 0);
-                const valColor = valNum >= 0 ? (redUp ? "#f23645" : "#089981") : redUp ? "#089981" : "#f23645";
+                const valColor = colorForVal(valNum);
                 return `
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;${useTwoCols ? "font-size:11.5px;padding:1px 0;" : "margin:2px 0;"}">
                     <span style="white-space:nowrap;">${p.marker}${escapeHtml(p.seriesName)}</span>
@@ -2386,23 +2397,55 @@
     const chart = getOrInitChart("detail", "chart-detail");
     if (!chart) return;
 
+    const market = meta.market || state.market;
     const dates = hist.map((x) => x.trade_date);
     const closes = hist.map((x) => x.close);
     const flows = hist.map((x) => ({
       value: x.net_flow,
-      itemStyle: { color: colorForVal(x.net_flow || 0, state.market) },
+      itemStyle: {
+        color: colorForVal(x.net_flow || 0),
+        borderRadius: (x.net_flow || 0) >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+      },
     }));
     const flowLabel = en ? "Daily Net Flow" : "每日净流入";
     const closeLabel = en ? "Close Price" : "收盘价";
+    const priceDecimals = market === "CN" ? 3 : 2;
 
     chart.resize();
     chart.setOption(
       {
         tooltip: {
           trigger: "axis",
+          axisPointer: { type: "cross" },
           backgroundColor: "#111822",
           borderColor: "#263244",
           textStyle: { color: "#d8e1ea", fontSize: 12 },
+          formatter: (params) => {
+            if (!params || !params.length) return "";
+            const row = hist[params[0].dataIndex];
+            if (!row) return "";
+            const hasFlow = row.net_flow !== null && row.net_flow !== undefined && !Number.isNaN(Number(row.net_flow));
+            const flowNum = hasFlow ? Number(row.net_flow) : null;
+            const flowColor = hasFlow ? colorForVal(flowNum) : "#8b98aa";
+            const flowTxt = hasFlow ? fmtSigned(flowNum, 2, " " + unit) : "--";
+            const hasClose = row.close !== null && row.close !== undefined && !Number.isNaN(Number(row.close));
+            const closeTxt = hasClose ? fmtNum(row.close, priceDecimals) : "--";
+            const hasPct = row.pct_chg !== null && row.pct_chg !== undefined && !Number.isNaN(Number(row.pct_chg));
+            const pctHtml = hasPct
+              ? ` <span style="color:${colorForVal(Number(row.pct_chg))};font-size:11px;">(${fmtSigned(row.pct_chg, 2, "%")})</span>`
+              : "";
+            return `
+              <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(row.trade_date || "")}</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
+                <span style="display:inline-flex;align-items:center;gap:6px;"><span style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${flowColor};"></span>${escapeHtml(flowLabel)}</span>
+                <b style="color:${flowColor};">${flowTxt}</b>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:2px;">
+                <span style="display:inline-flex;align-items:center;gap:6px;"><span style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:#fbbf24;"></span>${escapeHtml(closeLabel)}</span>
+                <span><b>${closeTxt}</b>${pctHtml}</span>
+              </div>
+            `;
+          },
         },
         legend: {
           data: [flowLabel, closeLabel],
@@ -2412,12 +2455,14 @@
         xAxis: {
           type: "category",
           data: dates,
+          axisLine: { lineStyle: { color: "#263244" } },
           axisLabel: { color: "#8b98aa", fontSize: 10 },
         },
         yAxis: [
           {
             type: "value",
             name: unit,
+            nameTextStyle: { color: "#787b86", fontSize: 11 },
             splitLine: { lineStyle: { color: "rgba(148,163,184,0.1)" } },
             axisLabel: { color: "#8b98aa", fontSize: 11 },
           },
@@ -2425,6 +2470,7 @@
             type: "value",
             name: en ? "Price" : "价格",
             scale: true,
+            nameTextStyle: { color: "#787b86", fontSize: 11 },
             splitLine: { show: false },
             axisLabel: { color: "#8b98aa", fontSize: 11 },
           },
@@ -2433,6 +2479,7 @@
           {
             name: flowLabel,
             type: "bar",
+            itemStyle: { color: makeFlowLegendGradient() },
             data: flows,
             barMaxWidth: 12,
           },
@@ -2442,6 +2489,7 @@
             yAxisIndex: 1,
             data: closes,
             showSymbol: false,
+            itemStyle: { color: "#fbbf24" },
             lineStyle: { color: "#fbbf24", width: 2 },
           },
         ],
