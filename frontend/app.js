@@ -2564,6 +2564,31 @@
     });
 
     // Realtime controls
+    function stopRealtimeAutoRefresh() {
+      if (state.rtTimer) {
+        clearTimeout(state.rtTimer);
+        state.rtTimer = null;
+      }
+    }
+
+    function scheduleRealtimeAutoRefresh() {
+      stopRealtimeAutoRefresh();
+      if (!state.rtAutoRefresh) return;
+      // Wait past the 30s backend cache TTL after each cycle and use force=false
+      // so background auto-refresh never collides with force-refresh cooldown limits.
+      state.rtTimer = setTimeout(async () => {
+        if (!state.rtAutoRefresh) return;
+        try {
+          if (state.viewMode === "realtime") {
+            await loadRealtime(false);
+          }
+        } catch {
+          // Keep auto-refresh alive across transient network errors
+        }
+        scheduleRealtimeAutoRefresh();
+      }, 30500);
+    }
+
     document.getElementById("btn-rt-refresh").addEventListener("click", () => loadRealtime(true));
 
     document.getElementById("btn-rt-auto").addEventListener("click", () => {
@@ -2575,11 +2600,7 @@
         dot.className = "w-2 h-2 rounded-full bg-[#2dd4bf] animate-pulse";
         label.textContent = isEn() ? "Auto Refresh: 30s" : "自动刷新: 30s";
         btn.classList.add("border-[#2dd4bf]");
-        state.rtTimer = setInterval(() => {
-          if (state.viewMode === "realtime") {
-            loadRealtime(true);
-          }
-        }, 30000);
+        scheduleRealtimeAutoRefresh();
       } else {
         dot.className = "w-2 h-2 rounded-full bg-[#787b86]";
         const isLive = state.rtData?.session?.is_live;
@@ -2591,10 +2612,7 @@
             ? "Closed (30s: Off)"
             : "休市定格中 (30s刷: 关)";
         btn.classList.remove("border-[#2dd4bf]");
-        if (state.rtTimer) {
-          clearInterval(state.rtTimer);
-          state.rtTimer = null;
-        }
+        stopRealtimeAutoRefresh();
       }
     });
 
