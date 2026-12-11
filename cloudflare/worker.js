@@ -2207,7 +2207,10 @@ export default {
       }
       return new Response(raw, {
         status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8" },
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Robots-Tag": "noindex, nofollow",
+        },
       });
     }
 
@@ -2242,7 +2245,10 @@ export default {
       const raw = await env.ETF_KV.get("universe");
       return new Response(raw || '{"CN":{},"US":{}}', {
         status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8" },
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Robots-Tag": "noindex, nofollow",
+        },
       });
     }
 
@@ -2250,7 +2256,10 @@ export default {
       const raw = await env.ETF_KV.get("sync_status");
       return new Response(raw || '{"running":false}', {
         status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8" },
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Robots-Tag": "noindex, nofollow",
+        },
       });
     }
 
