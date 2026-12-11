@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.5.5";
+const APP_VERSION = "1.5.6";
 const CACHE_TTL_SECONDS = 30.0;
 const INTRADAY_CACHE_TTL_SECONDS = 60.0;
 const INTRADAY_CLOSED_MAX_TTL_SECONDS = 3600.0;
@@ -99,6 +99,7 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
+      "X-Robots-Tag": "noindex, nofollow",
       ...extraHeaders,
     },
   });
@@ -2097,6 +2098,10 @@ export default {
         "Allow: /static/",
         "Allow: /og-card.png",
         "Allow: /og-card-en.png",
+        "Allow: /api/v1/etf-flow/dashboard",
+        "Allow: /api/v1/etf-flow/realtime",
+        "Allow: /api/v1/etf-flow/report",
+        "Disallow: /api/v1/etf-flow/realtime/intraday",
         "Disallow: /api/",
         "",
         "Sitemap: https://flow.rooftopquant.com/sitemap.xml",
@@ -2264,6 +2269,7 @@ export default {
         headers: {
           "Content-Type": "text/markdown; charset=utf-8",
           "Content-Disposition": "attachment; filename=rooftop_etf_flow_report.md",
+          "X-Robots-Tag": "noindex, nofollow",
         },
       });
     }

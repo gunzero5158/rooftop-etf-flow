@@ -65,6 +65,15 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def add_api_noindex_header(request: Request, call_next):
+    """Prevent search engines from indexing JSON/API endpoints directly."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+    return response
+
+
 def _run_sync_locked(
     market: Literal["CN", "US", "ALL"] = "ALL",
     days: int = 30,
@@ -500,6 +509,10 @@ if FRONTEND_DIR.exists():
             "Allow: /static/\n"
             "Allow: /og-card.png\n"
             "Allow: /og-card-en.png\n"
+            "Allow: /api/v1/etf-flow/dashboard\n"
+            "Allow: /api/v1/etf-flow/realtime\n"
+            "Allow: /api/v1/etf-flow/report\n"
+            "Disallow: /api/v1/etf-flow/realtime/intraday\n"
             "Disallow: /api/\n\n"
             "Sitemap: https://flow.rooftopquant.com/sitemap.xml\n"
         )
