@@ -2273,14 +2273,117 @@
     });
   }
 
+  function persistViewState() {
+    try {
+      sessionStorage.setItem(
+        "rooftop_view_state",
+        JSON.stringify({
+          viewMode: state.viewMode,
+          market: state.market,
+          period: state.period,
+          tsFlowMode: state.tsFlowMode,
+          pmSectorMode: state.pmSectorMode,
+          pmQMode: state.pmQMode,
+          rtTab: state.rtTab,
+          rtIndEach: state.rtIndEach,
+          rtConEach: state.rtConEach,
+          rtEtfEach: state.rtEtfEach,
+          rtIndChartType: state.rtIndChartType,
+          rtConChartType: state.rtConChartType,
+          rtEtfChartType: state.rtEtfChartType,
+          rtQDim: state.rtQDim,
+          rtQMode: state.rtQMode,
+        })
+      );
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
+  function syncUrlParams() {
+    try {
+      const u = new URL(window.location.href);
+      if (state.viewMode === "realtime") {
+        u.searchParams.set("view", "realtime");
+      } else {
+        u.searchParams.delete("view");
+      }
+      const defaultMarket = state.lang === "en" ? "US" : "CN";
+      if (state.market && state.market !== defaultMarket) {
+        u.searchParams.set("market", state.market);
+      } else {
+        u.searchParams.delete("market");
+      }
+      if (state.period && state.period !== "5d") {
+        u.searchParams.set("period", state.period);
+      } else {
+        u.searchParams.delete("period");
+      }
+      const nextUrl = `${u.pathname}${u.search}${u.hash}`;
+      const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextUrl !== curUrl) {
+        window.history.replaceState({}, "", nextUrl);
+      }
+    } catch {
+      // Ignore history API errors
+    }
+  }
+
+  function syncControlsActiveState() {
+    document.querySelectorAll(".market-switch-group .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.market === state.market);
+    });
+    document.querySelectorAll("#period-switch .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.period === state.period);
+    });
+    document.querySelectorAll("#ts-flow-mode .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tsmode === state.tsFlowMode);
+    });
+    document.querySelectorAll("#pm-sector-mode .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.smode === state.pmSectorMode);
+    });
+    document.querySelectorAll("#pm-quadrant-mode .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.qmode === state.pmQMode);
+    });
+    document.querySelectorAll("#rt-tab-switch .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.rttab === state.rtTab);
+    });
+    document.querySelectorAll("#rt-quadrant-dim .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.qdim === state.rtQDim);
+    });
+    document.querySelectorAll("#rt-quadrant-mode .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.qmode === state.rtQMode);
+    });
+    [
+      ["#rt-ind-rank-mode", state.rtIndEach],
+      ["#rt-con-rank-mode", state.rtConEach],
+      ["#rt-etf-rank-mode", state.rtEtfEach],
+    ].forEach(([sel, val]) => {
+      document.querySelectorAll(`${sel} .seg-btn`).forEach((b) => {
+        b.classList.toggle("active", Number(b.dataset.each) === val);
+      });
+    });
+    [
+      ["#rt-ind-chart-type", state.rtIndChartType],
+      ["#rt-con-chart-type", state.rtConChartType],
+      ["#rt-etf-chart-type", state.rtEtfChartType],
+    ].forEach(([sel, val]) => {
+      document.querySelectorAll(`${sel} .seg-btn`).forEach((b) => {
+        b.classList.toggle("active", b.dataset.ctype === val);
+      });
+    });
+  }
+
   function switchViewMode(view) {
-    state.viewMode = view;
+    state.viewMode = view === "realtime" ? "realtime" : "postmarket";
     updateModeCardPills();
+    persistViewState();
+    syncUrlParams();
 
     const postEl = document.getElementById("view-postmarket");
     const rtEl = document.getElementById("view-realtime");
 
-    if (view === "realtime") {
+    if (state.viewMode === "realtime") {
       postEl.classList.add("hidden");
       rtEl.classList.remove("hidden");
       if (!state.rtData || state.rtData.market !== state.market) {
@@ -2303,6 +2406,8 @@
   function setGlobalMarket(market) {
     state.market = market;
     state.rtIntradayCache = {};
+    persistViewState();
+    syncUrlParams();
     document.querySelectorAll(".market-switch-group .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.market === market);
     });
@@ -2336,6 +2441,7 @@
     } catch {
       // Ignore history API errors
     }
+    syncUrlParams();
 
     if (I18N) {
       I18N.applyStaticTranslations(state.lang);
@@ -2532,6 +2638,8 @@
         document.querySelectorAll("#period-switch .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.period = btn.dataset.period;
+        persistViewState();
+        syncUrlParams();
         loadDashboard();
       });
     });
@@ -2623,6 +2731,7 @@
         state.rtTab = btn.dataset.rttab;
         state.rtSortKey = "net_flow";
         state.rtSortDesc = true;
+        persistViewState();
         renderRealtimeTable();
       });
     });
@@ -2638,6 +2747,7 @@
         document.querySelectorAll("#ts-flow-mode .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.tsFlowMode = btn.dataset.tsmode;
+        persistViewState();
         if (state.data) renderTimeSeriesChart(state.data);
       });
     });
@@ -2647,6 +2757,7 @@
         document.querySelectorAll("#pm-sector-mode .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.pmSectorMode = btn.dataset.smode;
+        persistViewState();
         if (state.data) {
           renderSectorsChart(state.data);
           renderQuadrantChart(state.data);
@@ -2660,6 +2771,7 @@
         document.querySelectorAll("#pm-quadrant-mode .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.pmQMode = btn.dataset.qmode;
+        persistViewState();
         if (state.data) renderQuadrantChart(state.data);
       });
     });
@@ -2669,6 +2781,7 @@
         document.querySelectorAll("#rt-quadrant-dim .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.rtQDim = btn.dataset.qdim;
+        persistViewState();
         if (state.rtData) renderRtQuadrantChart(state.rtData);
       });
     });
@@ -2678,6 +2791,7 @@
         document.querySelectorAll("#rt-quadrant-mode .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.rtQMode = btn.dataset.qmode;
+        persistViewState();
         if (state.rtData) renderRtQuadrantChart(state.rtData);
       });
     });
@@ -2693,6 +2807,7 @@
           document.querySelectorAll(`${groupSel} .seg-btn`).forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
           state[stateKey] = Number(btn.dataset.each) === 20 ? 20 : 10;
+          persistViewState();
           if (state.rtData) renderRtChartByScope(scope);
         });
       });
@@ -2709,6 +2824,7 @@
           document.querySelectorAll(`${groupSel} .seg-btn`).forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
           state[stateKey] = btn.dataset.ctype === "line" ? "line" : "bar";
+          persistViewState();
           if (state.rtData) renderRtChartByScope(scope);
         });
       });
@@ -2903,27 +3019,82 @@
   }
 
   function applyInitialUrlParams() {
+    // 1. Restore tab-local view & filter state across manual page reloads
+    try {
+      const raw = sessionStorage.getItem("rooftop_view_state");
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved && typeof saved === "object") {
+          if (saved.viewMode === "realtime" || saved.viewMode === "postmarket") {
+            state.viewMode = saved.viewMode;
+          }
+          if (saved.market === "CN" || saved.market === "US") {
+            state.market = saved.market;
+          }
+          if (["1d", "5d", "20d", "60d"].includes(saved.period)) {
+            state.period = saved.period;
+          }
+          if (["core", "market_broad", "sector"].includes(saved.tsFlowMode)) {
+            state.tsFlowMode = saved.tsFlowMode;
+          }
+          if (["group", "cluster", "etf"].includes(saved.pmSectorMode)) {
+            state.pmSectorMode = saved.pmSectorMode;
+          }
+          if (["matrix", "scatter"].includes(saved.pmQMode)) {
+            state.pmQMode = saved.pmQMode;
+          }
+          if (["industries", "concepts", "etfs"].includes(saved.rtTab)) {
+            state.rtTab = saved.rtTab;
+          }
+          if (saved.rtIndEach === 10 || saved.rtIndEach === 20) state.rtIndEach = saved.rtIndEach;
+          if (saved.rtConEach === 10 || saved.rtConEach === 20) state.rtConEach = saved.rtConEach;
+          if (saved.rtEtfEach === 10 || saved.rtEtfEach === 20) state.rtEtfEach = saved.rtEtfEach;
+          if (saved.rtIndChartType === "bar" || saved.rtIndChartType === "line") {
+            state.rtIndChartType = saved.rtIndChartType;
+          }
+          if (saved.rtConChartType === "bar" || saved.rtConChartType === "line") {
+            state.rtConChartType = saved.rtConChartType;
+          }
+          if (saved.rtEtfChartType === "bar" || saved.rtEtfChartType === "line") {
+            state.rtEtfChartType = saved.rtEtfChartType;
+          }
+          if (saved.rtQDim === "industries" || saved.rtQDim === "concepts") {
+            state.rtQDim = saved.rtQDim;
+          }
+          if (saved.rtQMode === "matrix" || saved.rtQMode === "scatter") {
+            state.rtQMode = saved.rtQMode;
+          }
+        }
+      }
+    } catch {
+      // Ignore storage parse errors
+    }
+
+    // 2. Explicit URL query params override restored session state
     const params = new URLSearchParams(window.location.search);
     const qMarket = (params.get("market") || "").toUpperCase();
     if (qMarket === "CN" || qMarket === "US") {
       state.market = qMarket;
     }
-    document.querySelectorAll(".market-switch-group .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.market === state.market);
-    });
 
     const qPeriod = (params.get("period") || "").toLowerCase();
     if (["1d", "5d", "20d", "60d"].includes(qPeriod)) {
       state.period = qPeriod;
-      document.querySelectorAll("#period-switch .seg-btn").forEach((b) => {
-        b.classList.toggle("active", b.dataset.period === qPeriod);
-      });
     }
+
     const qView = (params.get("view") || "").toLowerCase();
-    if (qView === "realtime") {
+    if (qView === "realtime" || qView === "postmarket") {
+      state.viewMode = qView;
+    }
+
+    syncControlsActiveState();
+
+    if (state.viewMode === "realtime") {
       switchViewMode("realtime");
       return true;
     }
+    persistViewState();
+    syncUrlParams();
     return false;
   }
 
