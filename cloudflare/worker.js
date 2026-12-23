@@ -6,15 +6,58 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.5.7";
+const APP_VERSION = "1.5.8";
 const CACHE_TTL_SECONDS = 30.0;
 const INTRADAY_CACHE_TTL_SECONDS = 60.0;
 const INTRADAY_CLOSED_MAX_TTL_SECONDS = 3600.0;
 const EDGE_MEM_CACHE = new Map();
+const IN_FLIGHT_REALTIME = new Map();
+const IN_FLIGHT_INTRADAY = new Map();
+const THS_TOKEN_TTL_MS = 45000;
+let THS_TOKEN_CACHE = { value: "", ts: 0 };
+const UTF8_DECODER = new TextDecoder("utf-8");
+let GBK_DECODER = null;
+const RE_HTML_TAG = /<[^>]+>/g;
+const RE_HTML_ENTITY = /&(?:nbsp|amp|lt|gt|quot|apos|#39);/gi;
+const RE_WHITESPACE = /\s+/g;
+const RE_THS_PAGE_INFO = /class="page_info"[^>]*>\s*\d+\s*\/\s*(\d+)\s*</i;
+const RE_THS_CODE = /\/code\/(\d{6})\//;
+const RE_TR_SPLIT = /<tr\b/i;
+const RE_TD_SPLIT = /<td\b/i;
+const HTML_ENTITY_MAP = {
+  "&nbsp;": " ",
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+  "&#39;": "'",
+};
 const THS_CONCEPT_QUOTE_MAP = new Map();
 const THS_CONCEPT_NAME_MAP = new Map();
 let THS_GN_MAP_LOADED_AT = 0;
 const UNIVERSE_MEM_TTL_SECONDS = 300.0;
+
+function getCachedThsToken(forceFresh = false) {
+  const now = Date.now();
+  if (!forceFresh && THS_TOKEN_CACHE.value && now - THS_TOKEN_CACHE.ts < THS_TOKEN_TTL_MS) {
+    return THS_TOKEN_CACHE.value;
+  }
+  const fresh = generateThsToken();
+  THS_TOKEN_CACHE = { value: fresh, ts: now };
+  return fresh;
+}
+
+function getGbkDecoder() {
+  if (GBK_DECODER === null) {
+    try {
+      GBK_DECODER = new TextDecoder("gbk");
+    } catch {
+      GBK_DECODER = false;
+    }
+  }
+  return GBK_DECODER;
+}
 
 const HEADERS_BROWSER = {
   "User-Agent":
@@ -382,18 +425,25 @@ function evaluateMarketSessionStatus(market, quoteTime) {
 
 function decodeBuffer(buf, preferGbk = false) {
   if (preferGbk) {
-    try {
-      return new TextDecoder("gbk").decode(buf);
-    } catch {
-      return new TextDecoder("utf-8").decode(buf);
+    const gbk = getGbkDecoder();
+    if (gbk) {
+      try {
+        return gbk.decode(buf);
+      } catch {
+        return UTF8_DECODER.decode(buf);
+      }
     }
+    return UTF8_DECODER.decode(buf);
   }
-  const utf8 = new TextDecoder("utf-8").decode(buf);
+  const utf8 = UTF8_DECODER.decode(buf);
   if (utf8.includes("\uFFFD")) {
-    try {
-      return new TextDecoder("gbk").decode(buf);
-    } catch {
-      return utf8;
+    const gbk = getGbkDecoder();
+    if (gbk) {
+      try {
+        return gbk.decode(buf);
+      } catch {
+        return utf8;
+      }
     }
   }
   return utf8;
@@ -511,31 +561,58 @@ async function fetchTencentQuotes(symbols) {
 }
 
 function stripHtmlText(raw) {
-  return raw
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&quot;/gi, '"')
-    .replace(/\s+/g, " ")
-    .trim();
+  if (!raw) return "";
+  let s = raw;
+  if (s.indexOf("<") !== -1) {
+    s = s.replace(RE_HTML_TAG, " ");
+  }
+  if (s.indexOf("&") !== -1) {
+    s = s.replace(RE_HTML_ENTITY, (m) => HTML_ENTITY_MAP[m.toLowerCase()] || m);
+  }
+  s = s.trim();
+  if (s.indexOf("  ") !== -1 || s.indexOf("\n") !== -1 || s.indexOf("\t") !== -1 || s.indexOf("\r") !== -1) {
+    s = s.replace(RE_WHITESPACE, " ");
+  }
+  return s;
 }
 
 function parseThsBoardHtml(html) {
-  const pageMatch = html.match(/class="page_info"[^>]*>\s*\d+\s*\/\s*(\d+)\s*</i);
+  const pageMatch = html.match(RE_THS_PAGE_INFO);
   const totalPages = pageMatch ? Number(pageMatch[1]) || 1 : 1;
 
-  const tbodyMatch = html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/i);
-  const bodyHtml = tbodyMatch ? tbodyMatch[1] : html;
-  const trMatches = bodyHtml.match(/<tr\b[\s\S]*?<\/tr>/gi) || [];
+  let bodyHtml = html;
+  const tbodyStart = html.indexOf("<tbody");
+  if (tbodyStart !== -1) {
+    const bodyContentStart = html.indexOf(">", tbodyStart);
+    const tbodyEnd = html.indexOf("</tbody>", bodyContentStart);
+    if (bodyContentStart !== -1) {
+      bodyHtml = tbodyEnd !== -1 ? html.slice(bodyContentStart + 1, tbodyEnd) : html.slice(bodyContentStart + 1);
+    }
+  }
 
+  const trParts = bodyHtml.split(RE_TR_SPLIT);
   const items = [];
-  for (const tr of trMatches) {
-    const tdMatches = [...tr.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)];
-    if (tdMatches.length < 8) continue;
-    const cols = tdMatches.map((m) => stripHtmlText(m[1]));
+  for (let i = 1; i < trParts.length; i++) {
+    const trChunk = trParts[i];
+    const trEnd = trChunk.indexOf("</tr>");
+    const tr = trEnd !== -1 ? trChunk.slice(0, trEnd) : trChunk;
+    const tdParts = tr.split(RE_TD_SPLIT);
+    if (tdParts.length < 9) continue;
+
+    const cols = [];
+    for (let j = 1; j < tdParts.length; j++) {
+      const tdChunk = tdParts[j];
+      const gt = tdChunk.indexOf(">");
+      if (gt === -1) {
+        cols.push("");
+        continue;
+      }
+      const tdEnd = tdChunk.indexOf("</td>", gt + 1);
+      const inner = tdEnd !== -1 ? tdChunk.slice(gt + 1, tdEnd) : tdChunk.slice(gt + 1);
+      cols.push(stripHtmlText(inner));
+    }
+    if (cols.length < 8) continue;
+
     const name = cols[1];
     if (!name || name === "nan" || name === "板块名称") continue;
 
@@ -548,7 +625,7 @@ function parseThsBoardHtml(html) {
     const leadPct = cols.length > 9 ? round2(safeFloat(cols[9])) : 0.0;
     const turnover = round2(inflow + outflow);
     const netRatio = turnover > 0 ? round2((netFlow / turnover) * 100.0) : 0.0;
-    const codeMatch = tr.match(/\/code\/(\d{6})\//);
+    const codeMatch = tr.match(RE_THS_CODE);
 
     items.push({
       code: name,
@@ -572,7 +649,7 @@ function parseThsBoardHtml(html) {
 async function fetchThsBoardPage(board, order, page, field = "je") {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const vCode = generateThsToken();
+      const vCode = getCachedThsToken(attempt > 0);
       const url = `http://data.10jqka.com.cn/funds/${board}/field/${field}/order/${order}/page/${page}/ajax/1/free/1/`;
       const resp = await fetch(url, {
         headers: {
@@ -696,7 +773,8 @@ async function getCnIndustriesAndConcepts(prevPayload) {
     }
   }
 
-  if ((hasEmptyPage || Object.keys(conMap).length < 340) && Object.keys(conMap).length > 0) {
+  const curConCount = Object.keys(conMap).length;
+  if (((hasEmptyPage && curConCount < 320) || curConCount < 280) && curConCount > 0) {
     const [a1, a2, zDesc, zAsc] = await Promise.all([
       fetchThsBoardPage("gnzjl", "asc", 1),
       fetchThsBoardPage("gnzjl", "asc", 2),
@@ -1134,112 +1212,148 @@ async function handleRealtime(market, force, env, ctx, origin) {
     }
   }
 
-  const universe = await getCachedUniverse(env, nowSec);
-
-  let unit, currency, indices, industries, concepts, etfs, quoteTime, source;
-  if (m === "CN") {
-    unit = "亿元";
-    currency = "RMB";
-    const [qRes, bRes] = await Promise.all([
-      getCnRealtimeEtfsAndIndices(universe, cachedEntry?.payload || null),
-      getCnIndustriesAndConcepts(cachedEntry?.payload || null),
-    ]);
-    indices = qRes.indices;
-    etfs = qRes.etfs;
-    quoteTime = qRes.quoteTime;
-    industries = bRes.industries;
-    concepts = bRes.concepts;
-    source = bRes.source;
-  } else {
-    unit = "百万美元";
-    currency = "USD";
-    const usRes = await getUsRealtimeAll(universe);
-    indices = usRes.indices;
-    industries = usRes.industries;
-    concepts = usRes.concepts;
-    etfs = usRes.etfs;
-    quoteTime = usRes.quoteTime;
-    source = "公开行情接口 · 日内资金流模型 (MFM)";
+  const existingFlight = IN_FLIGHT_REALTIME.get(m);
+  if (existingFlight) {
+    const sharedPayload = await existingFlight;
+    return jsonResponse({
+      ...sharedPayload,
+      session: evaluateMarketSessionStatus(m, sharedPayload.quote_time || ""),
+      from_cache: true,
+      cooldown_throttled: false,
+      cooldown_remaining: 0.0,
+    });
   }
 
-  const cnNow = getZonedNowParts("Asia/Shanghai");
-  if (!quoteTime) quoteTime = cnNow.nowStr;
-  const sessionInfo = evaluateMarketSessionStatus(m, quoteTime);
+  let resolveFlight;
+  let rejectFlight;
+  const flightPromise = new Promise((resolve, reject) => {
+    resolveFlight = resolve;
+    rejectFlight = reject;
+  });
+  IN_FLIGHT_REALTIME.set(m, flightPromise);
 
-  const totalEtfActive = round2(etfs.reduce((s, e) => s + e.net_flow, 0));
-  const totalBroadActive = round2(
-    etfs.filter((e) => e.category === "broad").reduce((s, e) => s + e.net_flow, 0)
-  );
-  const indInCnt = industries.filter((x) => x.net_flow > 0).length;
-  const conInCnt = concepts.filter((x) => x.net_flow > 0).length;
+  try {
+    const universe = await getCachedUniverse(env, nowSec);
 
-  const seenQp = new Set();
-  const dedupQp = [];
-  for (const pt of [
-    ...industries.map((x) => ({ ...x, kind: "行业" })),
-    ...concepts.map((x) => ({ ...x, kind: "题材" })),
-  ]) {
-    const k = `${pt.kind}:${pt.name}`;
-    if (!seenQp.has(k)) {
-      seenQp.add(k);
-      dedupQp.push(pt);
+    let unit, currency, indices, industries, concepts, etfs, quoteTime, source;
+    if (m === "CN") {
+      unit = "亿元";
+      currency = "RMB";
+      const [qRes, bRes] = await Promise.all([
+        getCnRealtimeEtfsAndIndices(universe, cachedEntry?.payload || null),
+        getCnIndustriesAndConcepts(cachedEntry?.payload || null),
+      ]);
+      indices = qRes.indices;
+      etfs = qRes.etfs;
+      quoteTime = qRes.quoteTime;
+      industries = bRes.industries;
+      concepts = bRes.concepts;
+      source = bRes.source;
+    } else {
+      unit = "百万美元";
+      currency = "USD";
+      const usRes = await getUsRealtimeAll(universe);
+      indices = usRes.indices;
+      industries = usRes.industries;
+      concepts = usRes.concepts;
+      etfs = usRes.etfs;
+      quoteTime = usRes.quoteTime;
+      source = "公开行情接口 · 日内资金流模型 (MFM)";
     }
-  }
 
-  const payload = {
-    market: m,
-    currency,
-    unit,
-    source,
-    quote_time: quoteTime,
-    fetched_at: cnNow.nowStr,
-    from_cache: false,
-    cooldown_throttled: false,
-    cooldown_remaining: 0.0,
-    session: sessionInfo,
-    indices,
-    summary: {
-      top_industry: industries[0] || null,
-      bottom_industry: industries[industries.length - 1] || null,
-      top_concept: concepts[0] || null,
-      bottom_concept: concepts[concepts.length - 1] || null,
-      total_etf_active_flow: totalEtfActive,
-      total_broad_active_flow: totalBroadActive,
-      industry_in_count: indInCnt,
-      industry_total: industries.length,
-      concept_in_count: conInCnt,
-      concept_total: concepts.length,
-    },
-    insights: buildRealtimeInsights(m, unit, indices, industries, concepts, etfs, sessionInfo),
-    industries,
-    concepts,
-    quadrant_points: dedupQp,
-    etfs,
-  };
+    const cnNow = getZonedNowParts("Asia/Shanghai");
+    if (!quoteTime) quoteTime = cnNow.nowStr;
+    const sessionInfo = evaluateMarketSessionStatus(m, quoteTime);
 
-  const entry = { ts: Date.now() / 1000, payload };
-  const expectedEtfCount = (universe?.[m]?.etfs || []).length;
-  const isHealthySnapshot =
-    expectedEtfCount === 0 || etfs.length >= Math.max(1, Math.floor(expectedEtfCount * 0.7));
-  if (isHealthySnapshot) {
-    EDGE_MEM_CACHE.set(kvKey, entry);
-    if (edgeCache && cacheKeyUrl) {
-      const cacheResp = new Response(JSON.stringify(entry), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "public, max-age=300",
-        },
-      });
-      const putPromise = edgeCache
-        .put(new Request(cacheKeyUrl, { method: "GET" }), cacheResp)
-        .catch(() => {});
-      if (ctx?.waitUntil) {
-        ctx.waitUntil(putPromise);
+    const totalEtfActive = round2(etfs.reduce((s, e) => s + e.net_flow, 0));
+    const totalBroadActive = round2(
+      etfs.filter((e) => e.category === "broad").reduce((s, e) => s + e.net_flow, 0)
+    );
+    const indInCnt = industries.filter((x) => x.net_flow > 0).length;
+    const conInCnt = concepts.filter((x) => x.net_flow > 0).length;
+
+    const seenQp = new Set();
+    const dedupQp = [];
+    for (const pt of [
+      ...industries.map((x) => ({ ...x, kind: "行业" })),
+      ...concepts.map((x) => ({ ...x, kind: "题材" })),
+    ]) {
+      const k = `${pt.kind}:${pt.name}`;
+      if (!seenQp.has(k)) {
+        seenQp.add(k);
+        dedupQp.push(pt);
       }
     }
+
+    const payload = {
+      market: m,
+      currency,
+      unit,
+      source,
+      quote_time: quoteTime,
+      fetched_at: cnNow.nowStr,
+      from_cache: false,
+      cooldown_throttled: false,
+      cooldown_remaining: 0.0,
+      session: sessionInfo,
+      indices,
+      summary: {
+        top_industry: industries[0] || null,
+        bottom_industry: industries[industries.length - 1] || null,
+        top_concept: concepts[0] || null,
+        bottom_concept: concepts[concepts.length - 1] || null,
+        total_etf_active_flow: totalEtfActive,
+        total_broad_active_flow: totalBroadActive,
+        industry_in_count: indInCnt,
+        industry_total: industries.length,
+        concept_in_count: conInCnt,
+        concept_total: concepts.length,
+      },
+      insights: buildRealtimeInsights(m, unit, indices, industries, concepts, etfs, sessionInfo),
+      industries,
+      concepts,
+      quadrant_points: dedupQp,
+      etfs,
+    };
+
+    const entryTs = Date.now() / 1000;
+    const entry = { ts: entryTs, payload };
+    const payloadJson = JSON.stringify(payload);
+    const expectedEtfCount = (universe?.[m]?.etfs || []).length;
+    const isHealthySnapshot =
+      expectedEtfCount === 0 || etfs.length >= Math.max(1, Math.floor(expectedEtfCount * 0.7));
+    if (isHealthySnapshot) {
+      EDGE_MEM_CACHE.set(kvKey, entry);
+      if (edgeCache && cacheKeyUrl) {
+        const cacheResp = new Response(`{"ts":${entryTs},"payload":${payloadJson}}`, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "public, max-age=300",
+          },
+        });
+        const putPromise = edgeCache
+          .put(new Request(cacheKeyUrl, { method: "GET" }), cacheResp)
+          .catch(() => {});
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(putPromise);
+        }
+      }
+    }
+    resolveFlight(payload);
+    return new Response(payloadJson, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Robots-Tag": "noindex, nofollow",
+      },
+    });
+  } catch (err) {
+    rejectFlight(err);
+    throw err;
+  } finally {
+    IN_FLIGHT_REALTIME.delete(m);
   }
-  return jsonResponse(payload);
 }
 
 function buildAnchoredIntradayCurve(points, targetNetFlow, preClose = null) {
@@ -1406,12 +1520,13 @@ async function fetchThsBoardsIntradayBatch(qcodes) {
           continue;
         }
         const text = await resp.text();
-        const m = text.match(/\((\{.*\})\)/);
-        if (!m) {
+        const lb = text.indexOf("{");
+        const rb = text.lastIndexOf("}");
+        if (lb === -1 || rb <= lb) {
           await sleep(180 * (attempt + 1));
           continue;
         }
-        const obj = JSON.parse(m[1]);
+        const obj = JSON.parse(text.slice(lb, rb + 1));
         if (!obj || typeof obj !== "object") {
           await sleep(180 * (attempt + 1));
           continue;
@@ -1624,237 +1739,271 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
     }
   }
 
-  let rtPayload = EDGE_MEM_CACHE.get(`rt:${m}`)?.payload || null;
-  if (!rtPayload && edgeCache && origin) {
-    try {
-      const rtMatch = await edgeCache.match(new Request(`${origin}/__rt_cache/${m}`, { method: "GET" }));
-      if (rtMatch) {
-        const parsedRt = await rtMatch.json();
-        if (parsedRt?.payload) rtPayload = parsedRt.payload;
+  const existingIntraday = IN_FLIGHT_INTRADAY.get(memKey);
+  if (existingIntraday) {
+    const sharedPayload = await existingIntraday;
+    return jsonResponse({ ...sharedPayload, from_cache: true });
+  }
+
+  let resolveIntraday;
+  let rejectIntraday;
+  const intradayFlight = new Promise((resolve, reject) => {
+    resolveIntraday = resolve;
+    rejectIntraday = reject;
+  });
+  IN_FLIGHT_INTRADAY.set(memKey, intradayFlight);
+
+  try {
+    let rtPayload = EDGE_MEM_CACHE.get(`rt:${m}`)?.payload || null;
+    if (!rtPayload && edgeCache && origin) {
+      try {
+        const rtMatch = await edgeCache.match(new Request(`${origin}/__rt_cache/${m}`, { method: "GET" }));
+        if (rtMatch) {
+          const parsedRt = await rtMatch.json();
+          if (parsedRt?.payload) rtPayload = parsedRt.payload;
+        }
+      } catch {
+        rtPayload = null;
       }
-    } catch {
-      rtPayload = null;
     }
-  }
-  if (!rtPayload) {
-    const rtResp = await handleRealtime(m, false, env, ctx, origin);
-    rtPayload = await rtResp.json();
-  }
-
-  const unit = rtPayload.unit || (m === "CN" ? "亿元" : "百万美元");
-  const rawItems = [...(rtPayload[sc] || [])];
-  const itemsDesc = rawItems.sort((a, b) => (b.net_flow || 0) - (a.net_flow || 0));
-  const inflows = itemsDesc.filter((x) => (x.net_flow || 0) >= 0).slice(0, nEach);
-  const outflows = [...itemsDesc].reverse().filter((x) => (x.net_flow || 0) < 0).slice(0, nEach);
-
-  const seen = new Set();
-  const targets = [];
-  for (const item of inflows) {
-    const k = String(item.code || item.name);
-    if (!seen.has(k)) {
-      seen.add(k);
-      targets.push({ item, direction: "inflow" });
+    if (!rtPayload) {
+      const rtResp = await handleRealtime(m, false, env, ctx, origin);
+      rtPayload = await rtResp.json();
     }
-  }
-  for (const item of outflows) {
-    const k = String(item.code || item.name);
-    if (!seen.has(k)) {
-      seen.add(k);
-      targets.push({ item, direction: "outflow" });
-    }
-  }
 
-  if (targets.length === 0) {
-    return jsonResponse({
-      market: m,
-      scope: sc,
-      each: nEach,
-      unit,
-      trade_date: rtPayload?.session?.data_date || "",
-      times: [],
-      series: [],
-      from_cache: false,
-    });
-  }
+    const unit = rtPayload.unit || (m === "CN" ? "亿元" : "百万美元");
+    const rawItems = [...(rtPayload[sc] || [])];
+    const itemsDesc = rawItems.sort((a, b) => (b.net_flow || 0) - (a.net_flow || 0));
+    const inflows = itemsDesc.filter((x) => (x.net_flow || 0) >= 0).slice(0, nEach);
+    const outflows = [...itemsDesc].reverse().filter((x) => (x.net_flow || 0) < 0).slice(0, nEach);
 
-  let builtList = [];
-  if (m === "CN" && (sc === "industries" || sc === "concepts")) {
-    if (sc === "concepts") {
-      await ensureThsConceptBulkMap(env);
+    const seen = new Set();
+    const targets = [];
+    for (const item of inflows) {
+      const k = String(item.code || item.name);
+      if (!seen.has(k)) {
+        seen.add(k);
+        targets.push({ item, direction: "inflow" });
+      }
     }
-    const qcodeByTarget = new Map();
-    const unresolved = [];
-    for (const { item } of targets) {
-      const tKey = String(item.code || item.name);
-      const bcode = String(item.board_code || "");
-      const name = String(item.name || "");
-      if (bcode.startsWith("88")) {
-        qcodeByTarget.set(tKey, bcode);
-      } else if (sc === "concepts") {
-        const qc =
-          (bcode && THS_CONCEPT_QUOTE_MAP.get(bcode)) ||
-          (name && THS_CONCEPT_NAME_MAP.get(name)) ||
-          "";
-        if (qc) {
-          qcodeByTarget.set(tKey, qc);
-        } else if (bcode && unresolved.length < 18) {
-          unresolved.push({ tKey, bcode, name });
+    for (const item of outflows) {
+      const k = String(item.code || item.name);
+      if (!seen.has(k)) {
+        seen.add(k);
+        targets.push({ item, direction: "outflow" });
+      }
+    }
+
+    if (targets.length === 0) {
+      const emptyPayload = {
+        market: m,
+        scope: sc,
+        each: nEach,
+        unit,
+        trade_date: rtPayload?.session?.data_date || "",
+        times: [],
+        series: [],
+        from_cache: false,
+      };
+      resolveIntraday(emptyPayload);
+      return jsonResponse(emptyPayload);
+    }
+
+    let builtList = [];
+    if (m === "CN" && (sc === "industries" || sc === "concepts")) {
+      if (sc === "concepts") {
+        await ensureThsConceptBulkMap(env);
+      }
+      const qcodeByTarget = new Map();
+      const unresolved = [];
+      for (const { item } of targets) {
+        const tKey = String(item.code || item.name);
+        const bcode = String(item.board_code || "");
+        const name = String(item.name || "");
+        if (bcode.startsWith("88")) {
+          qcodeByTarget.set(tKey, bcode);
+        } else if (sc === "concepts") {
+          const qc =
+            (bcode && THS_CONCEPT_QUOTE_MAP.get(bcode)) ||
+            (name && THS_CONCEPT_NAME_MAP.get(name)) ||
+            "";
+          if (qc) {
+            qcodeByTarget.set(tKey, qc);
+          } else if (bcode && unresolved.length < 18) {
+            unresolved.push({ tKey, bcode, name });
+          }
         }
       }
-    }
-    if (unresolved.length > 0) {
-      await Promise.all(
-        unresolved.map(async ({ tKey, bcode, name }) => {
-          const qc = await resolveThsConceptQuoteCode(bcode, name);
-          if (qc) qcodeByTarget.set(tKey, qc);
-        })
-      );
-    }
-    const inQcodes = [];
-    const outQcodes = [];
-    for (const { item, direction } of targets) {
-      const tKey = String(item.code || item.name);
-      const qc = qcodeByTarget.get(tKey) || "";
-      if (!qc) continue;
-      if (direction === "outflow") outQcodes.push(qc);
-      else inQcodes.push(qc);
-    }
-    const interleavedQcodes = [];
-    const maxDirLen = Math.max(inQcodes.length, outQcodes.length);
-    for (let i = 0; i < maxDirLen; i++) {
-      if (i < inQcodes.length) interleavedQcodes.push(inQcodes[i]);
-      if (i < outQcodes.length) interleavedQcodes.push(outQcodes[i]);
-    }
-    const batchMap = await fetchThsBoardsIntradayBatch(interleavedQcodes);
-    for (const { item, direction } of targets) {
-      const tKey = String(item.code || item.name);
-      const qc = qcodeByTarget.get(tKey) || "";
-      const res = qc ? batchMap.get(qc) : null;
-      if (!res || !res.points || res.points.length === 0) continue;
-      const targetFlow = Number(item.net_flow || 0);
-      const fullCurve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
-      const sampled = fullCurve.filter((_, idx) => idx % 2 === 0 || idx === fullCurve.length - 1);
-      builtList.push({
-        code: tKey,
-        name: String(item.name || ""),
-        direction,
-        net_flow: round2(targetFlow),
-        pct_chg: round2(Number(item.pct_chg || 0)),
-        tradeDate: res.tradeDate,
-        curve: sampled,
-      });
-    }
-  } else {
-    const universe = await getCachedUniverse(env, nowSec);
-    const cnExchangeMap = Object.fromEntries(
-      (universe?.CN?.etfs || []).map((e) => [String(e.code), String(e.exchange || "")])
-    );
-    const allowFallback = targets.length <= 24;
-    const builtRaw = await Promise.all(
-      targets.map(async ({ item, direction }) => {
+      if (unresolved.length > 0) {
+        await Promise.all(
+          unresolved.map(async ({ tKey, bcode, name }) => {
+            const qc = await resolveThsConceptQuoteCode(bcode, name);
+            if (qc) qcodeByTarget.set(tKey, qc);
+          })
+        );
+      }
+      const inQcodes = [];
+      const outQcodes = [];
+      for (const { item, direction } of targets) {
+        const tKey = String(item.code || item.name);
+        const qc = qcodeByTarget.get(tKey) || "";
+        if (!qc) continue;
+        if (direction === "outflow") outQcodes.push(qc);
+        else inQcodes.push(qc);
+      }
+      const interleavedQcodes = [];
+      const maxDirLen = Math.max(inQcodes.length, outQcodes.length);
+      for (let i = 0; i < maxDirLen; i++) {
+        if (i < inQcodes.length) interleavedQcodes.push(inQcodes[i]);
+        if (i < outQcodes.length) interleavedQcodes.push(outQcodes[i]);
+      }
+      const batchMap = await fetchThsBoardsIntradayBatch(interleavedQcodes);
+      for (const { item, direction } of targets) {
+        const tKey = String(item.code || item.name);
+        const qc = qcodeByTarget.get(tKey) || "";
+        const res = qc ? batchMap.get(qc) : null;
+        if (!res || !res.points || res.points.length === 0) continue;
         const targetFlow = Number(item.net_flow || 0);
-        const code = String(item.code || "");
-        const res =
-          m === "CN"
-            ? await fetchCnEtfIntraday(code, cnExchangeMap[code] || "", allowFallback)
-            : await fetchUsIntraday(code);
-        if (!res.points || res.points.length === 0) return null;
-        const curve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
-        return {
-          code: String(item.code || item.name),
+        const fullCurve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
+        const sampled = fullCurve.filter((_, idx) => idx % 2 === 0 || idx === fullCurve.length - 1);
+        builtList.push({
+          code: tKey,
           name: String(item.name || ""),
           direction,
           net_flow: round2(targetFlow),
           pct_chg: round2(Number(item.pct_chg || 0)),
           tradeDate: res.tradeDate,
-          curve,
-        };
-      })
-    );
-    builtList = builtRaw.filter((x) => x && x.curve && x.curve.length > 0);
-  }
-
-  const timeSet = new Set();
-  for (const s of builtList) {
-    for (const pt of s.curve) timeSet.add(pt.time);
-  }
-  const allTimes = [...timeSet].sort();
-  const tradeDate =
-    builtList.find((s) => s.tradeDate)?.tradeDate || rtPayload?.session?.data_date || "";
-
-  const seriesOut = builtList.map((s) => {
-    const valMap = new Map(s.curve.map((pt) => [pt.time, pt.value]));
-    const aligned = [];
-    let lastVal = 0.0;
-    for (const t of allTimes) {
-      if (valMap.has(t)) lastVal = valMap.get(t);
-      aligned.push(lastVal);
+          curve: sampled,
+        });
+      }
+    } else {
+      const universe = await getCachedUniverse(env, nowSec);
+      const cnExchangeMap = Object.fromEntries(
+        (universe?.CN?.etfs || []).map((e) => [String(e.code), String(e.exchange || "")])
+      );
+      const allowFallback = targets.length <= 24;
+      const builtRaw = await Promise.all(
+        targets.map(async ({ item, direction }) => {
+          const targetFlow = Number(item.net_flow || 0);
+          const code = String(item.code || "");
+          const res =
+            m === "CN"
+              ? await fetchCnEtfIntraday(code, cnExchangeMap[code] || "", allowFallback)
+              : await fetchUsIntraday(code);
+          if (!res.points || res.points.length === 0) return null;
+          const curve = buildAnchoredIntradayCurve(res.points, targetFlow, res.preClose);
+          return {
+            code: String(item.code || item.name),
+            name: String(item.name || ""),
+            direction,
+            net_flow: round2(targetFlow),
+            pct_chg: round2(Number(item.pct_chg || 0)),
+            tradeDate: res.tradeDate,
+            curve,
+          };
+        })
+      );
+      builtList = builtRaw.filter((x) => x && x.curve && x.curve.length > 0);
     }
-    return {
-      code: s.code,
-      name: s.name,
-      direction: s.direction,
-      net_flow: s.net_flow,
-      pct_chg: s.pct_chg,
-      values: aligned,
+
+    const timeSet = new Set();
+    for (const s of builtList) {
+      for (const pt of s.curve) timeSet.add(pt.time);
+    }
+    const allTimes = [...timeSet].sort();
+    const tradeDate =
+      builtList.find((s) => s.tradeDate)?.tradeDate || rtPayload?.session?.data_date || "";
+
+    const seriesOut = builtList.map((s) => {
+      const valMap = new Map(s.curve.map((pt) => [pt.time, pt.value]));
+      const aligned = [];
+      let lastVal = 0.0;
+      for (const t of allTimes) {
+        if (valMap.has(t)) lastVal = valMap.get(t);
+        aligned.push(lastVal);
+      }
+      return {
+        code: s.code,
+        name: s.name,
+        direction: s.direction,
+        net_flow: s.net_flow,
+        pct_chg: s.pct_chg,
+        values: aligned,
+      };
+    });
+
+    const writeTtl = computeIntradayCacheTtlSeconds(m);
+    const expectedIn = inflows.length;
+    const expectedOut = outflows.length;
+    const actualIn = seriesOut.filter((s) => s.direction !== "outflow").length;
+    const actualOut = seriesOut.filter((s) => s.direction === "outflow").length;
+    const isHealthy =
+      seriesOut.length > 0 &&
+      (expectedIn === 0 || actualIn > 0) &&
+      (expectedOut === 0 || actualOut > 0) &&
+      seriesOut.length >= Math.max(1, Math.floor(targets.length * 0.75));
+
+    if (!isHealthy && cachedEntry?.payload?.series?.length) {
+      const prevSeries = cachedEntry.payload.series;
+      const prevIn = prevSeries.filter((s) => s.direction !== "outflow").length;
+      const prevOut = prevSeries.filter((s) => s.direction === "outflow").length;
+      if (
+        cachedEntry.payload.trade_date === tradeDate &&
+        prevSeries.length > seriesOut.length &&
+        (expectedIn === 0 || prevIn > 0) &&
+        (expectedOut === 0 || prevOut > 0)
+      ) {
+        const fallbackPayload = { ...cachedEntry.payload, from_cache: true, cache_ttl: writeTtl };
+        resolveIntraday(fallbackPayload);
+        return jsonResponse(fallbackPayload);
+      }
+    }
+
+    const payload = {
+      market: m,
+      scope: sc,
+      each: nEach,
+      unit,
+      trade_date: tradeDate,
+      times: allTimes,
+      series: seriesOut,
+      cache_ttl: writeTtl,
+      from_cache: false,
     };
-  });
 
-  const writeTtl = computeIntradayCacheTtlSeconds(m);
-  const expectedIn = inflows.length;
-  const expectedOut = outflows.length;
-  const actualIn = seriesOut.filter((s) => s.direction !== "outflow").length;
-  const actualOut = seriesOut.filter((s) => s.direction === "outflow").length;
-  const isHealthy =
-    seriesOut.length > 0 &&
-    (expectedIn === 0 || actualIn > 0) &&
-    (expectedOut === 0 || actualOut > 0) &&
-    seriesOut.length >= Math.max(1, Math.floor(targets.length * 0.75));
-
-  if (!isHealthy && cachedEntry?.payload?.series?.length) {
-    const prevSeries = cachedEntry.payload.series;
-    const prevIn = prevSeries.filter((s) => s.direction !== "outflow").length;
-    const prevOut = prevSeries.filter((s) => s.direction === "outflow").length;
-    if (
-      cachedEntry.payload.trade_date === tradeDate &&
-      prevSeries.length > seriesOut.length &&
-      (expectedIn === 0 || prevIn > 0) &&
-      (expectedOut === 0 || prevOut > 0)
-    ) {
-      return jsonResponse({ ...cachedEntry.payload, from_cache: true, cache_ttl: writeTtl });
+    const payloadJson = JSON.stringify(payload);
+    if (isHealthy) {
+      const entryTs = Date.now() / 1000;
+      const entry = { ts: entryTs, ttl: writeTtl, payload };
+      EDGE_MEM_CACHE.set(memKey, entry);
+      if (edgeCache && cacheKeyUrl) {
+        const cacheResp = new Response(`{"ts":${entryTs},"ttl":${writeTtl},"payload":${payloadJson}}`, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": `public, max-age=${writeTtl}`,
+          },
+        });
+        const putPromise = edgeCache
+          .put(new Request(cacheKeyUrl, { method: "GET" }), cacheResp)
+          .catch(() => {});
+        if (ctx?.waitUntil) ctx.waitUntil(putPromise);
+      }
     }
+    resolveIntraday(payload);
+    return new Response(payloadJson, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Robots-Tag": "noindex, nofollow",
+      },
+    });
+  } catch (err) {
+    rejectIntraday(err);
+    throw err;
+  } finally {
+    IN_FLIGHT_INTRADAY.delete(memKey);
   }
-
-  const payload = {
-    market: m,
-    scope: sc,
-    each: nEach,
-    unit,
-    trade_date: tradeDate,
-    times: allTimes,
-    series: seriesOut,
-    cache_ttl: writeTtl,
-    from_cache: false,
-  };
-
-  if (isHealthy) {
-    const entry = { ts: Date.now() / 1000, ttl: writeTtl, payload };
-    EDGE_MEM_CACHE.set(memKey, entry);
-    if (edgeCache && cacheKeyUrl) {
-      const cacheResp = new Response(JSON.stringify(entry), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": `public, max-age=${writeTtl}`,
-        },
-      });
-      const putPromise = edgeCache
-        .put(new Request(cacheKeyUrl, { method: "GET" }), cacheResp)
-        .catch(() => {});
-      if (ctx?.waitUntil) ctx.waitUntil(putPromise);
-    }
-  }
-  return jsonResponse(payload);
 }
 
 const EN_SEO_HEAD = `<!-- SEO_HEAD_START -->
