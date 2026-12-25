@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.5.9";
+const APP_VERSION = "1.6.0";
 const AD_FRAME_HOST = "ad.rooftopquant.com";
 const AD_FRAME_HTML = `<!doctype html>
 <html lang="zh-CN">

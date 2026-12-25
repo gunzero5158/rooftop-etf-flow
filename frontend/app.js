@@ -1186,11 +1186,15 @@
         const pctCls = classForVal(r.period_pct_chg, d.market);
         const dispName = trName(r.name, r.code);
         const dispCluster = trName(r.cluster_name);
+        const coreStar =
+          d.market === "CN" && r.national_team_core
+            ? `<span class="ml-1 text-[#fbbf24]" title="${en ? "Core Proxy Pool" : "汪汪队核心代理池"}">★</span>`
+            : "";
         return `
           <tr data-code="${escapeHtml(r.code)}">
             <td class="font-mono font-semibold text-[#2dd4bf]">${escapeHtml(r.code)}</td>
             <td>
-              <div class="font-medium text-white">${escapeHtml(dispName)}</div>
+              <div class="font-medium text-white">${escapeHtml(dispName)}${coreStar}</div>
               <div class="text-[11px] text-[#787b86]">${escapeHtml(dispCluster)}</div>
             </td>
             <td>${catLabelMap[r.category] || r.category}</td>

@@ -376,6 +376,7 @@ def get_dashboard_data(market: str = "CN", period: str = "5d") -> dict[str, Any]
                 "members": [],
             },
         )
+        c["national_team_core"] = bool(c["national_team_core"] and e["national_team_core"])
         c["net_flow"] += e["net_flow"]
         c["total_aum"] += e["latest_aum"]
         c["weighted_pct_sum"] += e["period_pct_chg"] * (e["latest_aum"] if e["latest_aum"] > 0 else 1.0)

@@ -40,6 +40,7 @@
       {"code": "588000", "name": "科创50ETF华夏", "exchange": "SSE", "category": "broad", "cluster_id": "dual_innovation", "cluster_name": "双创成长簇", "style": "growth", "national_team_core": false},
       {"code": "588080", "name": "科创50ETF易方达", "exchange": "SSE", "category": "broad", "cluster_id": "dual_innovation", "cluster_name": "双创成长簇", "style": "growth", "national_team_core": false},
       {"code": "588050", "name": "科创50ETF工银", "exchange": "SSE", "category": "broad", "cluster_id": "dual_innovation", "cluster_name": "双创成长簇", "style": "growth", "national_team_core": false},
+      {"code": "588060", "name": "科创50ETF广发", "exchange": "SSE", "category": "broad", "cluster_id": "dual_innovation", "cluster_name": "双创成长簇", "style": "growth", "national_team_core": true},
       {"code": "588220", "name": "科创100ETF鹏华", "exchange": "SSE", "category": "broad", "cluster_id": "dual_innovation", "cluster_name": "双创成长簇", "style": "growth", "national_team_core": false},
       {"code": "588030", "name": "科创100ETF博时", "exchange": "SSE", "category": "broad", "cluster_id": "dual_innovation", "cluster_name": "双创成长簇", "style": "growth", "national_team_core": false},
       {"code": "159915", "name": "创业板ETF易方达", "exchange": "SZSE", "category": "broad", "cluster_id": "dual_innovation", "cluster_name": "双创成长簇", "style": "growth", "national_team_core": false},
