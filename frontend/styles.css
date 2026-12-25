@@ -501,6 +501,17 @@ table.etf-table tbody td:nth-child(3) {
   overflow-y: hidden;
 }
 
+/* Sandboxed cross-origin ad iframe: blocks forced top-window redirects */
+.ad-iframe {
+  display: block;
+  border: 0;
+  width: 728px;
+  height: 90px;
+  max-width: none;
+  flex: 0 0 auto;
+  background: transparent;
+}
+
 .ad-native-frame {
   width: 100%;
   min-height: 90px;

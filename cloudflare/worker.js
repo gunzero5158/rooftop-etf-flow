@@ -6,7 +6,55 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.5.8";
+const APP_VERSION = "1.5.9";
+const AD_FRAME_HOST = "ad.rooftopquant.com";
+const AD_FRAME_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<title>Sponsored</title>
+<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;width:728px;height:90px}</style>
+</head>
+<body>
+<script>
+  atOptions = {
+    'key' : '74080e052c54c52f8d402607991a3960',
+    'format' : 'iframe',
+    'height' : 90,
+    'width' : 728,
+    'params' : {}
+  };
+</script>
+<script data-cfasync="false" src="https://bauval.org/22/74080e052c54c52f8d402607991a3960"></script>
+</body>
+</html>
+`;
+
+// Serve the isolated ad frame on a dedicated origin so the parent page stays protected by iframe sandbox.
+function handleAdFrameHost(request) {
+  const { pathname } = new URL(request.url);
+  if (pathname === "/robots.txt") {
+    return new Response("User-agent: *\nDisallow: /\n", {
+      status: 200,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" },
+    });
+  }
+  if (pathname === "/frame" || pathname === "/frame/") {
+    return new Response(AD_FRAME_HTML, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "public, max-age=600",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Content-Security-Policy":
+          "frame-ancestors https://flow.rooftopquant.com http://127.0.0.1:8000 http://localhost:8000",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+      },
+    });
+  }
+  return new Response("Not Found", { status: 404, headers: { "X-Robots-Tag": "noindex, nofollow" } });
+}
 const CACHE_TTL_SECONDS = 30.0;
 const INTRADAY_CACHE_TTL_SECONDS = 60.0;
 const INTRADAY_CLOSED_MAX_TTL_SECONDS = 3600.0;
@@ -2232,6 +2280,10 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname, searchParams } = url;
+
+    if (url.hostname === AD_FRAME_HOST) {
+      return handleAdFrameHost(request);
+    }
 
     if (request.method === "GET" && pathname === "/robots.txt") {
       if (url.hostname.endsWith(".workers.dev")) {
