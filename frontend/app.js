@@ -175,6 +175,14 @@
     return "#8b98aa";
   }
 
+  function colorUp() {
+    return isPositiveRed() ? "#f23645" : "#089981";
+  }
+
+  function colorDown() {
+    return isPositiveRed() ? "#089981" : "#f23645";
+  }
+
   function classForVal(val) {
     if (val > 0) return isPositiveRed() ? "text-[#f23645]" : "text-[#089981]";
     if (val < 0) return isPositiveRed() ? "text-[#089981]" : "text-[#f23645]";
