@@ -18,13 +18,14 @@ from backend.analyzer import (
     get_etf_detail_history,
 )
 from backend.db import BASE_DIR, get_latest_sync, init_db, load_universe
+from backend.national_team import build_national_team_payload
 
 REPORT_PATH = BASE_DIR / "docs" / "reports" / "latest_analysis_report.md"
 OUT_PATH = BASE_DIR / "data" / "cf_kv_bulk.json"
 FRONTEND_DIR = BASE_DIR / "frontend"
 
 
-def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
+def build_kv_items(include_assets: bool = False, remote_seed_url: str = "") -> list[dict[str, str]]:
     """Build key-value pairs covering all post-market dashboard queries, details, report, and optional assets."""
     init_db()
     universe = load_universe()
@@ -62,6 +63,22 @@ def build_kv_items(include_assets: bool = False) -> list[dict[str, str]]:
                 "value": json.dumps(etf_details, ensure_ascii=False, separators=(",", ":")),
             }
         )
+
+    try:
+        nt_payload = build_national_team_payload(remote_seed_url=remote_seed_url or None)
+        if nt_payload and nt_payload.get("dates"):
+            items.append(
+                {
+                    "key": "nt_history",
+                    "value": json.dumps(nt_payload, ensure_ascii=False, separators=(",", ":")),
+                }
+            )
+            print(
+                f"Included nt_history ({nt_payload.get('trading_days')} days, "
+                f"{nt_payload.get('start_date')}..{nt_payload.get('end_date')}) in KV bundle."
+            )
+    except Exception as exc:
+        print(f"[WARN] Skipping nt_history KV upload: {exc}")
 
     items.append(
         {
@@ -208,7 +225,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    items = build_kv_items(include_assets=args.include_assets)
+    items = build_kv_items(include_assets=args.include_assets, remote_seed_url=args.seed_url)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
     total_kb = OUT_PATH.stat().st_size / 1024.0

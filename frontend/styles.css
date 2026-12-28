@@ -308,14 +308,14 @@ table.etf-table tbody td:nth-child(3) {
   background: #4c5265;
 }
 
-/* Primary Dual-Card Mode Switcher */
+/* Primary Tri-Card Mode Switcher */
 .mode-hero-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .mode-hero-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -353,6 +353,36 @@ table.etf-table tbody td:nth-child(3) {
   border-left: 4px solid #fbbf24;
   background: linear-gradient(135deg, rgba(251, 191, 36, 0.15) 0%, rgba(17, 24, 34, 0.96) 72%);
   box-shadow: 0 6px 20px rgba(251, 191, 36, 0.14);
+}
+
+.mode-hero-card.active-sky {
+  border-color: rgba(56, 189, 248, 0.72);
+  border-left: 4px solid #38bdf8;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.15) 0%, rgba(17, 24, 34, 0.96) 72%);
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.14);
+}
+
+.nt-select,
+.nt-date-input {
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  color-scheme: dark;
+  outline: none;
+  transition: border-color 160ms ease;
+}
+
+.nt-select:focus,
+.nt-date-input:focus {
+  border-color: #38bdf8;
+}
+
+.nt-row-active {
+  background-color: rgba(56, 189, 248, 0.12) !important;
 }
 
 /* Session Status Banner for Realtime Mode */

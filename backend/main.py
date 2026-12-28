@@ -33,6 +33,7 @@ from backend.db import (
 )
 from backend.fetcher_cn import sync_cn_data
 from backend.fetcher_us import sync_us_data
+from backend.national_team import build_national_team_payload
 from backend.realtime import get_realtime_flow_data, get_realtime_intraday_series
 
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -223,6 +224,15 @@ def api_dashboard(
 ) -> dict:
     """Return aggregated dashboard analytics for a market and period."""
     return get_dashboard_data(market=market, period=period)
+
+
+@app.get("/api/v1/etf-flow/national-team/history")
+def api_national_team_history() -> dict:
+    """Return long-horizon (2023-10 to present) national-team core ETF pool history."""
+    payload = build_national_team_payload()
+    if not payload or not payload.get("dates"):
+        raise HTTPException(status_code=503, detail="国家队长周期历史尚未初始化，请先执行历史回填")
+    return payload
 
 
 @app.get("/api/v1/etf-flow/realtime")

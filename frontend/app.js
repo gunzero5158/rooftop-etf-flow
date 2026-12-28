@@ -35,7 +35,7 @@
 
   const state = {
     lang: initialLang, // "zh" | "en"
-    viewMode: "postmarket", // "postmarket" | "realtime"
+    viewMode: "postmarket", // "postmarket" | "national_team" | "realtime"
     market: initialLang === "en" ? "US" : "CN",
     period: "5d",
     categoryFilter: "all",
@@ -46,6 +46,15 @@
     pmSectorMode: "group", // "group" | "cluster" | "etf"
     pmQMode: "matrix", // "matrix" | "scatter"
     data: null,
+
+    ntData: null,
+    ntTarget: "ALL", // "ALL" or ETF code
+    ntRangePreset: "all", // "all" | "2y" | "1y" | "6m" | "custom"
+    ntStartIdx: 0,
+    ntEndIdx: 0,
+    ntChartMode: "value", // "value" | "shares"
+    ntZoomSyncing: false,
+    ntZoomTimer: null,
 
     rtData: null,
     rtTab: "industries", // "industries" | "concepts" | "etfs"
@@ -2254,7 +2263,7 @@
     const activeTxt = en ? "● Active View" : "● 当前视图";
     const switchTxt = en ? "Switch View" : "点击切换";
     document.querySelectorAll("#view-mode-switch .mode-hero-card").forEach((card) => {
-      card.classList.remove("active-teal", "active-gold");
+      card.classList.remove("active-teal", "active-gold", "active-sky");
       const pill = card.querySelector(".mode-state-pill");
       if (card.dataset.view === state.viewMode) {
         if (state.viewMode === "realtime") {
@@ -2262,6 +2271,12 @@
           if (pill) {
             pill.textContent = activeTxt;
             pill.className = "mode-state-pill badge-tag bg-[#fbbf24]/20 text-[#fcd34d] border border-[#fbbf24]/50";
+          }
+        } else if (state.viewMode === "national_team") {
+          card.classList.add("active-sky");
+          if (pill) {
+            pill.textContent = activeTxt;
+            pill.className = "mode-state-pill badge-tag bg-[#38bdf8]/20 text-[#7dd3fc] border border-[#38bdf8]/50";
           }
         } else {
           card.classList.add("active-teal");
@@ -2309,6 +2324,8 @@
       const u = new URL(window.location.href);
       if (state.viewMode === "realtime") {
         u.searchParams.set("view", "realtime");
+      } else if (state.viewMode === "national_team") {
+        u.searchParams.set("view", "national_team");
       } else {
         u.searchParams.delete("view");
       }
@@ -2378,27 +2395,639 @@
     });
   }
 
+  // ==================== NATIONAL TEAM LONG-HORIZON MODULE ====================
+
+  function populateNtTargetSelect(data) {
+    const sel = document.getElementById("nt-target-select");
+    if (!sel || !data?.etfs) return;
+    const en = isEn();
+    const curVal = state.ntTarget || "ALL";
+    const opts = [
+      `<option value="ALL">${en ? "National Team Core Pool (9 ETFs Total)" : "国家队核心池整体（9只合计）"}</option>`,
+      ...data.etfs.map((e) => {
+        const nm = trName(e.name, e.code);
+        return `<option value="${e.code}">${e.code} · ${nm}</option>`;
+      }),
+    ];
+    sel.innerHTML = opts.join("");
+    sel.value = data.etfs.some((e) => e.code === curVal) ? curVal : "ALL";
+    state.ntTarget = sel.value;
+  }
+
+  function applyNtRangePreset(preset, rerender = true) {
+    if (!state.ntData || !state.ntData.dates?.length) return;
+    const dates = state.ntData.dates;
+    const lastIdx = dates.length - 1;
+    const baseIdx = Math.max(0, Math.min(lastIdx, Number(state.ntData.base_idx) || 0));
+
+    let sIdx = baseIdx;
+    if (preset === "2y") {
+      sIdx = Math.max(baseIdx, lastIdx - 485);
+    } else if (preset === "1y") {
+      sIdx = Math.max(baseIdx, lastIdx - 242);
+    } else if (preset === "6m") {
+      sIdx = Math.max(baseIdx, lastIdx - 120);
+    } else {
+      sIdx = baseIdx;
+    }
+
+    state.ntRangePreset = preset;
+    state.ntStartIdx = sIdx;
+    state.ntEndIdx = lastIdx;
+
+    document.querySelectorAll("#nt-range-presets .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.ntrange === preset);
+    });
+    if (rerender) {
+      renderNationalTeamAll(true);
+    }
+  }
+
+  function findClosestDateIndex(dates, dateStr, isEnd = false) {
+    if (!dates || !dates.length) return 0;
+    if (!dateStr) return isEnd ? dates.length - 1 : 0;
+    if (dateStr <= dates[0]) return 0;
+    if (dateStr >= dates[dates.length - 1]) return dates.length - 1;
+    for (let i = 0; i < dates.length; i++) {
+      if (dates[i] >= dateStr) {
+        if (isEnd && dates[i] > dateStr && i > 0) return i - 1;
+        return i;
+      }
+    }
+    return dates.length - 1;
+  }
+
+  function computeNtMetricsForEtfs(data, etfList, startIdx, endIdx) {
+    const dates = data.dates || [];
+    const hs300 = data.hs300 || [];
+    const shIdx = data.sh_index || [];
+    const baseIdx = Math.max(0, Math.min(dates.length - 1, Number(data.base_idx) || 0));
+    const s = Math.max(0, Math.min(dates.length - 1, startIdx));
+    const e = Math.max(s, Math.min(dates.length - 1, endIdx));
+
+    let windowNetBuy = 0;
+    let windowGrossBuy = 0;
+    let windowGrossSell = 0;
+    let windowEstAddedMv = 0;
+    let fullHorizonEstMv = 0;
+    let endTotalAum = 0;
+    let startSharesYi = 0;
+    let endSharesYi = 0;
+    let posNum = 0;
+    let posDen = 0;
+    let posShNum = 0;
+    let negNum = 0;
+    let negDen = 0;
+
+    const dailyFlow = new Array(e - s + 1).fill(0);
+    for (const etf of etfList) {
+      const shArr = etf.adj_shares || etf.shares || [];
+      const navArr = etf.nav || etf.close || [];
+      const nfArr = etf.net_flow || [];
+      const aumArr = etf.aum || [];
+
+      const sSh = Number(shArr[s] || 0);
+      const eSh = Number(shArr[e] || 0);
+      const bSh = Number(shArr[baseIdx] || 0);
+      const eNav = Number(navArr[e] || 0);
+
+      startSharesYi += sSh / 10000;
+      endSharesYi += eSh / 10000;
+      endTotalAum += Number(aumArr[e] || 0);
+      windowEstAddedMv += Math.max(0, eSh - sSh) * eNav / 10000;
+      fullHorizonEstMv += Math.max(0, eSh - bSh) * eNav / 10000;
+
+      for (let i = s + 1; i <= e; i++) {
+        const f = Number(nfArr[i] || 0);
+        dailyFlow[i - s] += f;
+        windowNetBuy += f;
+      }
+    }
+
+    for (let k = 1; k < dailyFlow.length; k++) {
+      const f = dailyFlow[k];
+      const idx = s + k;
+      const p300 = Number(hs300[idx] || 0);
+      const pSh = Number(shIdx[idx] || 0);
+      if (f > 0) {
+        windowGrossBuy += f;
+        if (p300 > 0) {
+          posNum += f * p300;
+          posDen += f;
+          if (pSh > 0) posShNum += f * pSh;
+        }
+      } else if (f < 0) {
+        windowGrossSell += Math.abs(f);
+        if (p300 > 0) {
+          negNum += Math.abs(f) * p300;
+          negDen += Math.abs(f);
+        }
+      }
+    }
+
+    const netAddedSharesYi = endSharesYi - startSharesYi;
+    const sharesGrowthPct = startSharesYi > 0 ? (netAddedSharesYi / startSharesYi) * 100 : 0;
+
+    return {
+      startDate: dates[s],
+      endDate: dates[e],
+      tradingDays: Math.max(1, e - s),
+      windowNetBuy,
+      windowGrossBuy,
+      windowGrossSell,
+      windowEstAddedMv,
+      fullHorizonEstMv,
+      endTotalAum,
+      startSharesYi,
+      endSharesYi,
+      netAddedSharesYi,
+      sharesGrowthPct,
+      buyAnchor300: posDen > 0 ? posNum / posDen : null,
+      buyAnchorSh: posDen > 0 && posShNum > 0 ? posShNum / posDen : null,
+      sellAnchor300: negDen > 0 ? negNum / negDen : null,
+      estGainSinceBase: fullHorizonEstMv - windowNetBuy,
+    };
+  }
+
+  function renderNationalTeamKpisAndTable(data) {
+    const en = isEn();
+    const dates = data.dates || [];
+    if (!dates.length) return;
+    const baseIdx = Math.max(0, Math.min(dates.length - 1, Number(data.base_idx) || 0));
+    const sIdx = Math.max(0, Math.min(dates.length - 1, state.ntStartIdx));
+    const eIdx = Math.max(sIdx, Math.min(dates.length - 1, state.ntEndIdx));
+
+    const startInput = document.getElementById("nt-start-date");
+    const endInput = document.getElementById("nt-end-date");
+    if (startInput) {
+      startInput.min = dates[0];
+      startInput.max = dates[dates.length - 1];
+      startInput.value = dates[sIdx];
+    }
+    if (endInput) {
+      endInput.min = dates[0];
+      endInput.max = dates[dates.length - 1];
+      endInput.value = dates[eIdx];
+    }
+
+    const activeEtfs =
+      state.ntTarget === "ALL"
+        ? data.etfs
+        : data.etfs.filter((e) => e.code === state.ntTarget);
+    const m = computeNtMetricsForEtfs(data, activeEtfs, sIdx, eIdx);
+    const isBaseStart = sIdx <= baseIdx;
+    const unitYi = en ? " ¥100M" : " 亿元";
+    const unitSh = en ? " 100M sh" : " 亿份";
+
+    const heroPill = document.getElementById("hero-nt-date-pill");
+    if (heroPill) {
+      heroPill.textContent = `${data.base_date.slice(0, 7)} ~ ${data.end_date}`;
+    }
+
+    const winPill = document.getElementById("nt-window-pill");
+    if (winPill) {
+      const targetLabel =
+        state.ntTarget === "ALL"
+          ? en
+            ? "Core Pool (9 ETFs)"
+            : "核心池整体 (9只)"
+          : `${activeEtfs[0]?.code || ""} ${trName(activeEtfs[0]?.name || "", activeEtfs[0]?.code)}`;
+      winPill.textContent = `${targetLabel} · ${m.startDate} ~ ${m.endDate} (${m.tradingDays}${en ? "D" : "交易日"})`;
+    }
+
+    // KPI 1: Estimated National Team Holding Value (Market Value)
+    const mvTitleEl = document.getElementById("nt-kpi-mv-title");
+    if (mvTitleEl) {
+      mvTitleEl.textContent = isBaseStart
+        ? en
+          ? "Est. National Team Holding Value"
+          : "估算国家队持有金额（当前市值）"
+        : en
+          ? "Window Added Holding Value (at End NAV)"
+          : "区间净增筹码市值（按期末净值）";
+    }
+    const mvMain = isBaseStart ? m.fullHorizonEstMv : m.windowEstAddedMv;
+    document.getElementById("nt-kpi-mv").textContent = `${fmtNum(mvMain, 2)}${unitYi}`;
+    document.getElementById("nt-kpi-mv-sub").textContent = isBaseStart
+      ? en
+        ? `Pool Total AUM: ${fmtNum(m.endTotalAum, 2)} ¥100M (Est. Share ${m.endTotalAum > 0 ? fmtNum((m.fullHorizonEstMv / m.endTotalAum) * 100, 1) : "--"}%)`
+        : `对应池总规模 ${fmtNum(m.endTotalAum, 2)} 亿（增量占比约 ${m.endTotalAum > 0 ? fmtNum((m.fullHorizonEstMv / m.endTotalAum) * 100, 1) : "--"}%）`
+      : en
+        ? `Full-Horizon (since ${data.base_date}) Est. Holding: ${fmtNum(m.fullHorizonEstMv, 2)} ¥100M`
+        : `自 ${data.base_date} 全周期估算持有总金额：${fmtNum(m.fullHorizonEstMv, 2)} 亿元`;
+
+    // KPI 2: Cumulative Net Buy (Gross Buy - Gross Sell)
+    const netEl = document.getElementById("nt-kpi-net-buy");
+    netEl.textContent = `${m.windowNetBuy >= 0 ? "+" : ""}${fmtNum(m.windowNetBuy, 2)}${unitYi}`;
+    netEl.style.color = m.windowNetBuy >= 0 ? colorUp() : colorDown();
+    document.getElementById("nt-kpi-gross-sub").textContent = en
+      ? `Gross Buy +${fmtNum(m.windowGrossBuy, 1)} / Sell -${fmtNum(m.windowGrossSell, 1)}`
+      : `期间总买入 +${fmtNum(m.windowGrossBuy, 1)} 亿 / 总兑现 -${fmtNum(m.windowGrossSell, 1)} 亿`;
+
+    // KPI 3: Adjusted Shares Change
+    const shEl = document.getElementById("nt-kpi-shares-chg");
+    shEl.textContent = `${m.netAddedSharesYi >= 0 ? "+" : ""}${fmtNum(m.netAddedSharesYi, 2)}${unitSh}`;
+    shEl.style.color = m.netAddedSharesYi >= 0 ? colorUp() : colorDown();
+    document.getElementById("nt-kpi-shares-sub").textContent = en
+      ? `${fmtNum(m.startSharesYi, 1)} → ${fmtNum(m.endSharesYi, 1)} (${m.sharesGrowthPct >= 0 ? "+" : ""}${fmtNum(m.sharesGrowthPct, 1)}%)`
+      : `${fmtNum(m.startSharesYi, 1)} → ${fmtNum(m.endSharesYi, 1)} 亿份（${m.sharesGrowthPct >= 0 ? "+" : ""}${fmtNum(m.sharesGrowthPct, 1)}%）`;
+
+    // KPI 4: Weighted Buy / Sell Anchors
+    document.getElementById("nt-kpi-days-badge").textContent = `${m.tradingDays}${en ? "D" : "日"}`;
+    const buyStr = m.buyAnchor300 ? fmtNum(m.buyAnchor300, 0) : "--";
+    const sellStr = m.sellAnchor300 ? fmtNum(m.sellAnchor300, 0) : "--";
+    document.getElementById("nt-kpi-anchors").textContent = en
+      ? `Buy ${buyStr} / Sell ${sellStr}`
+      : `买 ${buyStr} / 卖 ${sellStr}`;
+    document.getElementById("nt-kpi-aum-sub").textContent = isBaseStart
+      ? en
+        ? `End Pool AUM ${fmtNum(m.endTotalAum, 1)} · Est. Total Gain ${m.estGainSinceBase >= 0 ? "+" : ""}${fmtNum(m.estGainSinceBase, 1)}`
+        : `期末总规模 ${fmtNum(m.endTotalAum, 1)} 亿 · 综合高抛+浮盈 ${m.estGainSinceBase >= 0 ? "+" : ""}${fmtNum(m.estGainSinceBase, 1)} 亿`
+      : en
+        ? `End Pool AUM: ${fmtNum(m.endTotalAum, 2)} ¥100M`
+        : `区间期末总规模：${fmtNum(m.endTotalAum, 2)} 亿元`;
+
+    // Back-to-pool button visibility
+    const backBtn = document.getElementById("btn-nt-back-pool");
+    if (backBtn) {
+      backBtn.classList.toggle("hidden", state.ntTarget === "ALL");
+    }
+
+    // 9 Core ETFs Breakdown Table
+    const tbody = document.getElementById("nt-etf-table-body");
+    if (!tbody) return;
+    const rows = data.etfs
+      .map((etf) => ({ etf, stats: computeNtMetricsForEtfs(data, [etf], sIdx, eIdx) }))
+      .sort((a, b) => b.stats.windowEstAddedMv - a.stats.windowEstAddedMv);
+
+    tbody.innerHTML = rows
+      .map(({ etf, stats }) => {
+        const isSel = state.ntTarget === etf.code;
+        const dispName = trName(etf.name, etf.code);
+        const splitBadge =
+          etf.split_events && etf.split_events.length
+            ? `<span class="badge-tag bg-[#1c2030] text-[#fbbf24] border border-[#fbbf24]/35 ml-1" title="${en ? "Share split/consolidation adjusted" : "已对历史份额折算合并做复权校准"}">${en ? "Adj" : "复权"}</span>`
+            : "";
+        const chgColor = stats.netAddedSharesYi >= 0 ? colorUp() : colorDown();
+        const buyColor = stats.windowNetBuy >= 0 ? colorUp() : colorDown();
+        return `
+          <tr class="cursor-pointer hover:bg-[#182231] transition-colors ${isSel ? "nt-row-active" : ""}" data-nt-etf="${etf.code}">
+            <td>
+              <div class="font-semibold text-white flex items-center flex-wrap gap-1">
+                <span>${dispName}</span>
+                <span class="text-[11px] text-[#787b86] font-normal">${etf.code}</span>
+                ${splitBadge}
+              </div>
+              <div class="text-[11px] text-[#8b98aa]">${trName(etf.cluster_name)} · ${etf.exchange}</div>
+            </td>
+            <td class="text-[#cbd5e1]">${fmtNum(stats.startSharesYi, 2)}</td>
+            <td class="text-white font-semibold">${fmtNum(stats.endSharesYi, 2)}</td>
+            <td class="font-semibold" style="color:${chgColor}">${stats.netAddedSharesYi >= 0 ? "+" : ""}${fmtNum(stats.netAddedSharesYi, 2)}</td>
+            <td class="font-semibold" style="color:${buyColor}">${stats.windowNetBuy >= 0 ? "+" : ""}${fmtNum(stats.windowNetBuy, 2)}</td>
+            <td class="font-bold text-[#fcd34d]">${fmtNum(stats.windowEstAddedMv, 2)}</td>
+            <td class="text-[#d8e1ea]">${fmtNum(stats.endTotalAum, 2)}</td>
+            <td class="text-[#7dd3fc]">${stats.buyAnchor300 ? fmtNum(stats.buyAnchor300, 0) : "--"}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    tbody.querySelectorAll("tr[data-nt-etf]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const code = tr.dataset.ntEtf;
+        state.ntTarget = state.ntTarget === code ? "ALL" : code;
+        const sel = document.getElementById("nt-target-select");
+        if (sel) sel.value = state.ntTarget;
+        renderNationalTeamAll(false);
+      });
+    });
+  }
+
+  function renderNationalTeamChart(data, resetZoom = false) {
+    const chart = getOrInitChart("ntMain", "chart-nt-main");
+    if (!chart || !data?.dates?.length) return;
+    const en = isEn();
+    const dates = data.dates;
+    const hs300 = data.hs300;
+    const baseIdx = Math.max(0, Math.min(dates.length - 1, Number(data.base_idx) || 0));
+    const activeEtfs =
+      state.ntTarget === "ALL"
+        ? data.etfs
+        : data.etfs.filter((e) => e.code === state.ntTarget);
+
+    // Slice series from baseIdx onward for clean accumulation baseline (2023-10-20)
+    const n = dates.length;
+    const dailyFlow = new Array(n).fill(0);
+    const cumNetBuy = new Array(n).fill(0);
+    const estMvSeries = new Array(n).fill(0);
+    const totalSharesYi = new Array(n).fill(0);
+    const addedSharesYi = new Array(n).fill(0);
+
+    let runningNetBuy = 0;
+    for (let i = 0; i < n; i++) {
+      let dayF = 0;
+      let dayEstMv = 0;
+      let dayTotSh = 0;
+      let dayAddSh = 0;
+      for (const etf of activeEtfs) {
+        const shArr = etf.adj_shares || etf.shares || [];
+        const navArr = etf.nav || etf.close || [];
+        const nfArr = etf.net_flow || [];
+        const curSh = Number(shArr[i] || 0);
+        const baseSh = Number(shArr[baseIdx] || 0);
+        const curNav = Number(navArr[i] || 0);
+        if (i > baseIdx) {
+          dayF += Number(nfArr[i] || 0);
+        }
+        dayTotSh += curSh / 10000;
+        dayAddSh += (curSh - baseSh) / 10000;
+        dayEstMv += Math.max(0, curSh - baseSh) * curNav / 10000;
+      }
+      dailyFlow[i] = Number(dayF.toFixed(2));
+      if (i > baseIdx) runningNetBuy += dayF;
+      cumNetBuy[i] = Number(runningNetBuy.toFixed(2));
+      estMvSeries[i] = Number(dayEstMv.toFixed(2));
+      totalSharesYi[i] = Number(dayTotSh.toFixed(2));
+      addedSharesYi[i] = Number(dayAddSh.toFixed(2));
+    }
+
+    const upC = colorUp();
+    const downC = colorDown();
+
+    const milestoneLines = (data.milestones || []).map((ms) => ({
+      xAxis: ms.date,
+      label: {
+        formatter: en ? ms.label_en : ms.label_zh,
+        color: "#cbd5e1",
+        fontSize: 10,
+        position: "insideEndTop",
+        backgroundColor: "rgba(11,16,24,0.78)",
+        padding: [2, 5],
+        borderRadius: 3,
+      },
+      lineStyle: { color: "rgba(148,163,184,0.45)", type: "dashed", width: 1 },
+    }));
+
+    const isValueMode = state.ntChartMode === "value";
+    const series = isValueMode
+      ? [
+          {
+            name: en ? "Est. Holding Value (¥100M)" : "估算持有金额(亿元)",
+            type: "line",
+            yAxisIndex: 0,
+            data: estMvSeries,
+            showSymbol: false,
+            smooth: false,
+            itemStyle: { color: "#fbbf24" },
+            lineStyle: { color: "#fbbf24", width: 2.2 },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: "rgba(251, 191, 36, 0.24)" },
+                { offset: 1, color: "rgba(251, 191, 36, 0.02)" },
+              ]),
+            },
+          },
+          {
+            name: en ? "Cumulative Net Buy (¥100M)" : "累计净买入(亿元)",
+            type: "line",
+            yAxisIndex: 0,
+            data: cumNetBuy,
+            showSymbol: false,
+            itemStyle: { color: "#2dd4bf" },
+            lineStyle: { color: "#2dd4bf", width: 1.8, type: "dashed" },
+          },
+          {
+            name: en ? "Daily Net Flow (¥100M)" : "当日净申赎(亿元)",
+            type: "bar",
+            yAxisIndex: 0,
+            barMaxWidth: 8,
+            data: dailyFlow.map((v) => ({
+              value: v,
+              itemStyle: { color: v >= 0 ? upC : downC, opacity: 0.65 },
+            })),
+          },
+          {
+            name: en ? "CSI 300 Index" : "沪深300点位",
+            type: "line",
+            yAxisIndex: 1,
+            data: hs300,
+            showSymbol: false,
+            itemStyle: { color: "#93c5fd" },
+            lineStyle: { color: "#93c5fd", width: 1.7 },
+            markLine: {
+              symbol: ["none", "none"],
+              silent: true,
+              data: milestoneLines,
+            },
+          },
+        ]
+      : [
+          {
+            name: en ? "Total Adj. Shares (100M)" : "复权总份额(亿份)",
+            type: "line",
+            yAxisIndex: 0,
+            data: totalSharesYi,
+            showSymbol: false,
+            itemStyle: { color: "#2dd4bf" },
+            lineStyle: { color: "#2dd4bf", width: 2.2 },
+          },
+          {
+            name: en ? "Net Added Since Base (100M)" : "自基期净增份额(亿份)",
+            type: "line",
+            yAxisIndex: 0,
+            data: addedSharesYi,
+            showSymbol: false,
+            itemStyle: { color: "#fbbf24" },
+            lineStyle: { color: "#fbbf24", width: 2 },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: "rgba(251, 191, 36, 0.22)" },
+                { offset: 1, color: "rgba(251, 191, 36, 0.02)" },
+              ]),
+            },
+          },
+          {
+            name: en ? "CSI 300 Index" : "沪深300点位",
+            type: "line",
+            yAxisIndex: 1,
+            data: hs300,
+            showSymbol: false,
+            itemStyle: { color: "#93c5fd" },
+            lineStyle: { color: "#93c5fd", width: 1.7 },
+            markLine: {
+              symbol: ["none", "none"],
+              silent: true,
+              data: milestoneLines,
+            },
+          },
+        ];
+
+    const sIdx = Math.max(0, Math.min(n - 1, state.ntStartIdx));
+    const eIdx = Math.max(sIdx, Math.min(n - 1, state.ntEndIdx));
+
+    state.ntZoomSyncing = true;
+    chart.setOption(
+      {
+        backgroundColor: "transparent",
+        animation: false,
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#111822",
+          borderColor: "#334155",
+          textStyle: { color: "#d8e1ea", fontSize: 12 },
+          axisPointer: { type: "cross", lineStyle: { color: "#475569" } },
+        },
+        legend: {
+          top: 0,
+          textStyle: { color: "#a8b5c7", fontSize: 11 },
+          itemWidth: 14,
+          itemHeight: 8,
+        },
+        grid: { left: 60, right: 60, top: 36, bottom: 72 },
+        xAxis: {
+          type: "category",
+          data: dates,
+          axisLine: { lineStyle: { color: "#263244" } },
+          axisLabel: { color: "#8b98aa", fontSize: 11 },
+        },
+        yAxis: [
+          {
+            type: "value",
+            name: isValueMode ? (en ? "¥100M" : "亿元") : (en ? "100M sh" : "亿份"),
+            nameTextStyle: { color: "#8b98aa", fontSize: 11 },
+            splitLine: { lineStyle: { color: "#1c2432" } },
+            axisLabel: { color: "#8b98aa", fontSize: 11 },
+          },
+          {
+            type: "value",
+            name: en ? "CSI 300" : "沪深300",
+            scale: true,
+            nameTextStyle: { color: "#93c5fd", fontSize: 11 },
+            splitLine: { show: false },
+            axisLabel: { color: "#93c5fd", fontSize: 11 },
+          },
+        ],
+        dataZoom: [
+          {
+            type: "inside",
+            startValue: sIdx,
+            endValue: eIdx,
+          },
+          {
+            type: "slider",
+            height: 26,
+            bottom: 10,
+            startValue: sIdx,
+            endValue: eIdx,
+            borderColor: "#263244",
+            backgroundColor: "#0b1018",
+            fillerColor: "rgba(56, 189, 248, 0.16)",
+            handleStyle: { color: "#38bdf8", borderColor: "#7dd3fc" },
+            dataBackground: {
+              lineStyle: { color: "#334155" },
+              areaStyle: { color: "rgba(56, 189, 248, 0.08)" },
+            },
+            textStyle: { color: "#8b98aa", fontSize: 10 },
+          },
+        ],
+        series,
+      },
+      true
+    );
+    window.setTimeout(() => {
+      state.ntZoomSyncing = false;
+    }, 60);
+
+    if (!chart.__ntZoomBound) {
+      chart.__ntZoomBound = true;
+      chart.on("datazoom", () => {
+        if (state.ntZoomSyncing || !state.ntData?.dates?.length) return;
+        const opt = chart.getOption();
+        const dz = opt?.dataZoom?.[0] || opt?.dataZoom?.[1];
+        if (!dz) return;
+        const total = state.ntData.dates.length;
+        let nextS =
+          typeof dz.startValue === "number"
+            ? Math.round(dz.startValue)
+            : Math.round(((dz.start || 0) / 100) * (total - 1));
+        let nextE =
+          typeof dz.endValue === "number"
+            ? Math.round(dz.endValue)
+            : Math.round(((dz.end ?? 100) / 100) * (total - 1));
+        nextS = Math.max(0, Math.min(total - 2, nextS));
+        nextE = Math.max(nextS + 1, Math.min(total - 1, nextE));
+        if (nextS === state.ntStartIdx && nextE === state.ntEndIdx) return;
+
+        state.ntStartIdx = nextS;
+        state.ntEndIdx = nextE;
+        state.ntRangePreset = "custom";
+        document.querySelectorAll("#nt-range-presets .seg-btn").forEach((b) => {
+          b.classList.remove("active");
+        });
+        if (state.ntZoomTimer) clearTimeout(state.ntZoomTimer);
+        state.ntZoomTimer = setTimeout(() => {
+          renderNationalTeamKpisAndTable(state.ntData);
+        }, 90);
+      });
+    }
+  }
+
+  function renderNationalTeamAll(resetZoom = false) {
+    if (!state.ntData || !state.ntData.dates?.length) return;
+    renderNationalTeamKpisAndTable(state.ntData);
+    renderNationalTeamChart(state.ntData, resetZoom);
+  }
+
+  async function loadNationalTeamHistory() {
+    try {
+      const res = await fetch("/api/v1/etf-flow/national-team/history");
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.detail || (isEn() ? "Long-horizon data unavailable" : "国家队长周期数据暂未同步"));
+        return;
+      }
+      const data = await res.json();
+      state.ntData = data;
+      populateNtTargetSelect(data);
+      applyNtRangePreset(state.ntRangePreset === "custom" ? "all" : state.ntRangePreset, true);
+      resizeAllCharts();
+    } catch (e) {
+      showToast((isEn() ? "Failed to load long-horizon data: " : "加载长周期筹码数据失败：") + e.message);
+    }
+  }
+
   function switchViewMode(view) {
-    state.viewMode = view === "realtime" ? "realtime" : "postmarket";
+    if (view === "realtime") state.viewMode = "realtime";
+    else if (view === "national_team") state.viewMode = "national_team";
+    else state.viewMode = "postmarket";
+
     updateModeCardPills();
     persistViewState();
     syncUrlParams();
 
     const postEl = document.getElementById("view-postmarket");
+    const ntEl = document.getElementById("view-national-team");
     const rtEl = document.getElementById("view-realtime");
 
+    postEl.classList.toggle("hidden", state.viewMode !== "postmarket");
+    if (ntEl) ntEl.classList.toggle("hidden", state.viewMode !== "national_team");
+    rtEl.classList.toggle("hidden", state.viewMode !== "realtime");
+
     if (state.viewMode === "realtime") {
-      postEl.classList.add("hidden");
-      rtEl.classList.remove("hidden");
       if (!state.rtData || state.rtData.market !== state.market) {
         loadRealtime(false).then(() => resizeAllCharts());
       } else {
         renderRealtimeAll();
         resizeAllCharts();
       }
+    } else if (state.viewMode === "national_team") {
+      if (!state.ntData) {
+        loadNationalTeamHistory();
+      } else {
+        renderNationalTeamAll(false);
+        resizeAllCharts();
+      }
     } else {
-      rtEl.classList.add("hidden");
-      postEl.classList.remove("hidden");
       if (!state.data || state.data.market !== state.market) {
         loadDashboard().then(() => resizeAllCharts());
       } else {
@@ -2453,6 +3082,12 @@
     updateModeCardPills();
 
     if (state.data) renderAll();
+    if (state.ntData) {
+      populateNtTargetSelect(state.ntData);
+      if (state.viewMode === "national_team") {
+        renderNationalTeamAll(false);
+      }
+    }
     if (state.rtData) {
       if (state.viewMode === "realtime") {
         renderRealtimeAll();
@@ -2478,6 +3113,9 @@
     });
     if (state.data) {
       renderAll();
+    }
+    if (state.ntData && state.viewMode === "national_team") {
+      renderNationalTeamAll(false);
     }
     if (state.rtData) {
       renderRealtimeAll();
@@ -2631,6 +3269,61 @@
 
     document.querySelectorAll("#view-mode-switch .mode-hero-card").forEach((card) => {
       card.addEventListener("click", () => switchViewMode(card.dataset.view));
+    });
+
+    const jumpNtBtn = document.getElementById("btn-jump-nt");
+    if (jumpNtBtn) {
+      jumpNtBtn.addEventListener("click", () => switchViewMode("national_team"));
+    }
+
+    const ntTargetSel = document.getElementById("nt-target-select");
+    if (ntTargetSel) {
+      ntTargetSel.addEventListener("change", () => {
+        state.ntTarget = ntTargetSel.value || "ALL";
+        renderNationalTeamAll(false);
+      });
+    }
+
+    const ntBackPoolBtn = document.getElementById("btn-nt-back-pool");
+    if (ntBackPoolBtn) {
+      ntBackPoolBtn.addEventListener("click", () => {
+        state.ntTarget = "ALL";
+        if (ntTargetSel) ntTargetSel.value = "ALL";
+        renderNationalTeamAll(false);
+      });
+    }
+
+    document.querySelectorAll("#nt-range-presets .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyNtRangePreset(btn.dataset.ntrange, true);
+      });
+    });
+
+    const onNtDateChange = () => {
+      if (!state.ntData?.dates?.length) return;
+      const sVal = document.getElementById("nt-start-date")?.value;
+      const eVal = document.getElementById("nt-end-date")?.value;
+      let sIdx = findClosestDateIndex(state.ntData.dates, sVal, false);
+      let eIdx = findClosestDateIndex(state.ntData.dates, eVal, true);
+      if (eIdx <= sIdx) eIdx = Math.min(state.ntData.dates.length - 1, sIdx + 1);
+      state.ntStartIdx = sIdx;
+      state.ntEndIdx = eIdx;
+      state.ntRangePreset = "custom";
+      document.querySelectorAll("#nt-range-presets .seg-btn").forEach((b) => b.classList.remove("active"));
+      renderNationalTeamAll(true);
+    };
+    const ntStartEl = document.getElementById("nt-start-date");
+    const ntEndEl = document.getElementById("nt-end-date");
+    if (ntStartEl) ntStartEl.addEventListener("change", onNtDateChange);
+    if (ntEndEl) ntEndEl.addEventListener("change", onNtDateChange);
+
+    document.querySelectorAll("#nt-chart-mode .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#nt-chart-mode .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.ntChartMode = btn.dataset.ntmode === "shares" ? "shares" : "value";
+        if (state.ntData) renderNationalTeamChart(state.ntData, false);
+      });
     });
 
     document.querySelectorAll(".market-switch-group .seg-btn").forEach((btn) => {
@@ -3029,7 +3722,7 @@
       if (raw) {
         const saved = JSON.parse(raw);
         if (saved && typeof saved === "object") {
-          if (saved.viewMode === "realtime" || saved.viewMode === "postmarket") {
+          if (saved.viewMode === "realtime" || saved.viewMode === "postmarket" || saved.viewMode === "national_team") {
             state.viewMode = saved.viewMode;
           }
           if (saved.market === "CN" || saved.market === "US") {
@@ -3087,7 +3780,7 @@
     }
 
     const qView = (params.get("view") || "").toLowerCase();
-    if (qView === "realtime" || qView === "postmarket") {
+    if (qView === "realtime" || qView === "postmarket" || qView === "national_team") {
       state.viewMode = qView;
     }
 
@@ -3095,6 +3788,10 @@
 
     if (state.viewMode === "realtime") {
       switchViewMode("realtime");
+      return true;
+    }
+    if (state.viewMode === "national_team") {
+      switchViewMode("national_team");
       return true;
     }
     persistViewState();

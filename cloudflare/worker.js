@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.6.1";
+const APP_VERSION = "1.7.0";
 const AD_FRAME_HOST = "ad.rooftopquant.com";
 const AD_FRAME_HTML = `<!doctype html>
 <html lang="zh-CN">
@@ -2386,6 +2386,21 @@ export default {
       });
     }
 
+    if (request.method === "GET" && pathname === "/api/v1/etf-flow/national-team/history") {
+      const raw = await env.ETF_KV.get("nt_history");
+      if (!raw) {
+        return jsonResponse({ detail: "国家队长周期数据尚未同步，请稍后刷新重试" }, 503);
+      }
+      return new Response(raw, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Robots-Tag": "noindex, nofollow",
+        },
+      });
+    }
+
     if (request.method === "GET" && pathname === "/api/v1/etf-flow/realtime") {
       const market = (searchParams.get("market") || "CN").toUpperCase();
       const force = searchParams.get("force") === "true";
@@ -2501,7 +2516,7 @@ export default {
         return jsonResponse({ detail: "Invalid JSON body" }, 400);
       }
       const items = Array.isArray(body?.items) ? body.items : [];
-      const allowedExact = new Set(["universe", "sync_status", "report", "ths_concept_map"]);
+      const allowedExact = new Set(["universe", "sync_status", "report", "ths_concept_map", "nt_history"]);
       const allowedPrefixes = ["dash:", "etfs:", "asset:/"];
       let written = 0;
       for (const it of items) {
