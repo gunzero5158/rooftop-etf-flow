@@ -94,7 +94,7 @@
   <!-- SEO_HEAD_END -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=1.7.0-3" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.8.0" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -350,17 +350,17 @@
         </div>
       </section>
 
-      <!-- National Team Long-Horizon Module (CN Only, directly above ETF Detail Table) -->
+      <!-- National Team Core Pool Long-Horizon Overview (CN Only, directly above ETF Detail Table) -->
       <section id="nt-long-horizon-section" class="space-y-4">
         <div class="card-panel p-4 sm:p-5 space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
                 <span class="w-1 h-4 bg-[#fbbf24] rounded-full"></span>
-                <span data-i18n="nt_section_title">国家队长周期筹码追踪（2023.10 至今）</span>
+                <span data-i18n="nt_section_title">国家队核心池长周期筹码与持有金额（2023.10 至今）</span>
               </h2>
               <p class="text-[11px] text-[#8b98aa] mt-0.5" data-i18n="nt_section_sub">
-                独立长周期模块 · 追踪 2023 年底汇金入场以来国家队整体与个体 ETF 持有份额、估算持有金额及高低点锚
+                9 只国家队核心宽基池整体视图 · 估算 2023 年底汇金入场以来的持有金额、累计买卖流与高低点锚（查看单只 ETF 请直接点击下方明细行）
               </p>
             </div>
             <span id="nt-window-pill" class="zq-status-pill px-3 py-1 text-xs tabular-nums text-[#d8e1ea]">--</span>
@@ -369,28 +369,20 @@
           <!-- Controls Row -->
           <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-[#263244]/70">
             <div class="flex flex-wrap items-center gap-2">
-              <label for="nt-target-select" class="text-xs text-[#a8b5c7] font-semibold" data-i18n="nt_scope_lbl">观察对象：</label>
-              <select id="nt-target-select" class="nt-select min-w-[210px]">
-                <option value="ALL" data-i18n="nt_scope_all">国家队核心池整体（9只合计）</option>
-              </select>
-
               <div class="seg-group" id="nt-range-presets">
                 <button type="button" class="seg-btn active" data-ntrange="all" data-i18n="nt_range_all">2023.10至今</button>
                 <button type="button" class="seg-btn" data-ntrange="2y" data-i18n="nt_range_2y">近2年</button>
                 <button type="button" class="seg-btn" data-ntrange="1y" data-i18n="nt_range_1y">近1年</button>
                 <button type="button" class="seg-btn" data-ntrange="6m" data-i18n="nt_range_6m">近半年</button>
               </div>
+              <input type="date" id="nt-start-date" class="nt-date-input tabular-nums" aria-label="National Team Start Date" />
+              <span class="text-xs text-[#787b86]">~</span>
+              <input type="date" id="nt-end-date" class="nt-date-input tabular-nums" aria-label="National Team End Date" />
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <input type="date" id="nt-start-date" class="nt-date-input tabular-nums" aria-label="Start Date" />
-              <span class="text-xs text-[#787b86]">~</span>
-              <input type="date" id="nt-end-date" class="nt-date-input tabular-nums" aria-label="End Date" />
-
-              <div class="seg-group" id="nt-chart-mode">
-                <button type="button" class="seg-btn active" data-ntmode="value" data-i18n="nt_mode_value">持有金额与买卖流</button>
-                <button type="button" class="seg-btn" data-ntmode="shares" data-i18n="nt_mode_shares">持有份额变化</button>
-              </div>
+            <div class="seg-group" id="nt-chart-mode">
+              <button type="button" class="seg-btn active" data-ntmode="value" data-i18n="nt_mode_value">持有金额与买卖流</button>
+              <button type="button" class="seg-btn" data-ntmode="shares" data-i18n="nt_mode_shares">持有份额变化</button>
             </div>
           </div>
 
@@ -434,7 +426,7 @@
           </div>
 
           <!-- Long-Horizon Interactive Chart -->
-          <div id="chart-nt-main" class="w-full h-[400px]"></div>
+          <div id="chart-nt-main" class="w-full h-[390px]"></div>
 
           <!-- Compact Methodology Footnote -->
           <div class="text-[11px] text-[#8b98aa] leading-relaxed pt-2 border-t border-[#263244]/70" data-i18n-html="nt_note_html">
@@ -443,35 +435,51 @@
         </div>
       </section>
 
-      <!-- Full ETF Detail Table (Integrated Long-Horizon National Team Mode + Full Period Mode) -->
+      <!-- Unified ETF Detail Table (Supports Short/Medium Top Window + Custom Multi-Year Range for All 62 CN ETFs) -->
       <section class="card-panel overflow-hidden">
-        <div class="p-4 border-b border-[#263244] flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2.5">
-            <h3 id="table-detail-title" class="text-sm font-bold text-white" data-i18n="table_detail_title">监控标的明细（点击行查看历史份额与资金流趋势）</h3>
-            <div class="seg-group" id="pm-detail-mode">
-              <button type="button" class="seg-btn active" data-dmode="nt_long" data-i18n="nt_mode_long">★ 国家队长周期统计 (9)</button>
-              <button type="button" class="seg-btn" data-dmode="period" data-i18n="nt_mode_period">当前周期明细</button>
+        <div class="p-4 border-b border-[#263244] space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 id="table-detail-title" class="text-sm font-bold text-white" data-i18n="table_detail_title">监控标的明细（点击行弹窗查看单只长周期曲线与流入流出）</h3>
+              <span id="detail-window-badge" class="badge-tag bg-[#1c2030] text-[#7dd3fc] border border-[#263244] tabular-nums">--</span>
             </div>
-            <div class="seg-group hidden" id="cat-filter">
-              <button class="seg-btn active" data-cat="all" data-i18n="cat_all">全部</button>
-              <button class="seg-btn" data-cat="broad" data-i18n="cat_broad">宽基</button>
-              <button class="seg-btn" data-cat="sector_theme" data-i18n="cat_sector_theme">行业题材</button>
-              <button class="seg-btn" data-cat="macro" data-i18n="cat_macro">宏观锚</button>
+            <div class="flex items-center gap-2">
+              <input
+                id="search-input"
+                type="text"
+                data-i18n-placeholder="search_pm_ph"
+                placeholder="搜索代码 / 名称 / 簇..."
+                class="zq-input px-3 py-1.5 text-xs placeholder-[#787b86] w-52"
+              />
             </div>
-            <button type="button" id="btn-nt-back-pool" class="zq-btn-secondary hidden text-xs" data-i18n="nt_btn_back_pool">返回核心池整体</button>
           </div>
-          <div class="flex items-center gap-2">
-            <input
-              id="search-input"
-              type="text"
-              data-i18n-placeholder="search_pm_ph"
-              placeholder="搜索代码 / 名称 / 簇..."
-              class="zq-input px-3 py-1.5 text-xs placeholder-[#787b86] w-52"
-            />
+
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="seg-group" id="cat-filter">
+              <button type="button" class="seg-btn active" data-cat="all" data-i18n="cat_all">全部</button>
+              <button type="button" class="seg-btn" data-cat="nt_core" id="cat-btn-nt" data-i18n="cat_nt_core">★ 汪汪队 (9)</button>
+              <button type="button" class="seg-btn" data-cat="broad" data-i18n="cat_broad">宽基</button>
+              <button type="button" class="seg-btn" data-cat="sector_theme" data-i18n="cat_sector_theme">行业题材</button>
+              <button type="button" class="seg-btn" data-cat="macro" data-i18n="cat_macro">宏观锚</button>
+            </div>
+
+            <!-- Unified Custom Range Selector for All 62 CN ETFs -->
+            <div id="detail-range-bar" class="flex flex-wrap items-center gap-2">
+              <div class="seg-group" id="detail-range-presets">
+                <button type="button" class="seg-btn active" data-drange="sync" data-i18n="drange_sync">跟随顶部</button>
+                <button type="button" class="seg-btn" data-drange="6m" data-i18n="nt_range_6m">近半年</button>
+                <button type="button" class="seg-btn" data-drange="1y" data-i18n="nt_range_1y">近1年</button>
+                <button type="button" class="seg-btn" data-drange="2y" data-i18n="nt_range_2y">近2年</button>
+                <button type="button" class="seg-btn" data-drange="all" data-i18n="nt_range_all">2023.10至今</button>
+              </div>
+              <input type="date" id="detail-start-date" class="nt-date-input tabular-nums" aria-label="Detail Start Date" />
+              <span class="text-xs text-[#787b86]">~</span>
+              <input type="date" id="detail-end-date" class="nt-date-input tabular-nums" aria-label="Detail End Date" />
+            </div>
           </div>
         </div>
 
-        <div class="table-container max-h-[520px]">
+        <div class="table-container max-h-[540px]">
           <table class="etf-table">
             <thead id="etf-table-head"></thead>
             <tbody id="etf-table-body" class="tabular-nums"></tbody>
@@ -769,23 +777,70 @@
   </main>
 
   <footer class="zq-footer py-3.5 text-center text-xs">
-    <span data-i18n="footer_text">Rooftop ETF Flow（天台ETF资金流）v1.7.0 · 盘后份额：上交所/深交所/美股发行方与ETFdb · 实时流：公开行情接口 + 量价模型估算 · 每日 08:40/17:30/21:00 自动增量更新</span>
+    <span data-i18n="footer_text">Rooftop ETF Flow（天台ETF资金流）v1.8.0 · 盘后份额：上交所/深交所/美股发行方与ETFdb · 实时流：公开行情接口 + 量价模型估算 · 每日 08:40/17:30/21:00 自动增量更新</span>
   </footer>
 
   <!-- Toast Notification -->
   <div id="toast-banner" class="fixed bottom-5 right-5 z-50 hidden max-w-md px-4 py-3 rounded-lg bg-[#111822] border border-[#2dd4bf]/60 text-xs text-[#d8e1ea] shadow-2xl"></div>
 
-  <!-- Modal 1: Single ETF Historical Trend -->
+  <!-- Modal 1: Single ETF Historical Trend (Upgraded with Custom Multi-Year Range & Flow/Shares Switch) -->
   <div id="modal-detail" class="modal-backdrop">
-    <div class="modal-box max-w-4xl p-5">
-      <div class="flex items-center justify-between pb-3 border-b border-[#263244]">
-        <div>
-          <h3 id="detail-title" class="text-base font-bold text-white">--</h3>
+    <div class="modal-box max-w-5xl p-5">
+      <div class="flex items-start justify-between gap-3 pb-3 border-b border-[#263244]">
+        <div class="min-w-0">
+          <h3 id="detail-title" class="text-base font-bold text-white truncate">--</h3>
           <p id="detail-sub" class="text-xs text-[#8b98aa] mt-0.5">--</p>
         </div>
-        <button class="close-modal zq-btn-secondary" data-i18n="btn_close">关闭</button>
+        <button class="close-modal zq-btn-secondary shrink-0" data-i18n="btn_close">关闭</button>
       </div>
-      <div id="chart-detail" class="w-full h-[360px] mt-3"></div>
+
+      <!-- Long-Horizon Controls inside Modal (CN ETFs) -->
+      <div id="detail-long-controls" class="hidden pt-3 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="seg-group" id="modal-range-presets">
+              <button type="button" class="seg-btn" data-mrange="60d">60D</button>
+              <button type="button" class="seg-btn" data-mrange="6m" data-i18n="nt_range_6m">近半年</button>
+              <button type="button" class="seg-btn active" data-mrange="1y" data-i18n="nt_range_1y">近1年</button>
+              <button type="button" class="seg-btn" data-mrange="2y" data-i18n="nt_range_2y">近2年</button>
+              <button type="button" class="seg-btn" data-mrange="all" data-i18n="nt_range_all">2023.10至今</button>
+            </div>
+            <input type="date" id="modal-start-date" class="nt-date-input tabular-nums" aria-label="Modal Start Date" />
+            <span class="text-xs text-[#787b86]">~</span>
+            <input type="date" id="modal-end-date" class="nt-date-input tabular-nums" aria-label="Modal End Date" />
+          </div>
+
+          <div class="seg-group" id="modal-chart-mode">
+            <button type="button" class="seg-btn active" data-mmode="flow" data-i18n="modal_mode_flow">净流入与收盘价</button>
+            <button type="button" class="seg-btn" data-mmode="shares" data-i18n="modal_mode_shares">复权份额与规模</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div class="zq-insight-card p-3">
+            <div class="text-[11px] text-[#8b98aa]" data-i18n="modal_kpi_price">收盘价 / 区间涨跌</div>
+            <div id="modal-kpi-price" class="text-base font-bold text-white mt-0.5 tabular-nums">--</div>
+            <div id="modal-kpi-dates" class="text-[11px] text-[#787b86] mt-0.5 tabular-nums truncate">--</div>
+          </div>
+          <div class="zq-insight-card p-3">
+            <div class="text-[11px] text-[#8b98aa]" data-i18n="modal_kpi_flow">区间累计净流入(亿)</div>
+            <div id="modal-kpi-flow" class="text-base font-bold mt-0.5 tabular-nums">--</div>
+            <div id="modal-kpi-gross" class="text-[11px] text-[#8b98aa] mt-0.5 tabular-nums truncate">--</div>
+          </div>
+          <div class="zq-insight-card p-3">
+            <div class="text-[11px] text-[#8b98aa]" data-i18n="modal_kpi_shares">复权份额变动(亿份)</div>
+            <div id="modal-kpi-shares" class="text-base font-bold mt-0.5 tabular-nums">--</div>
+            <div id="modal-kpi-shares-sub" class="text-[11px] text-[#8b98aa] mt-0.5 tabular-nums truncate">--</div>
+          </div>
+          <div class="zq-insight-card p-3">
+            <div class="text-[11px] text-[#8b98aa]" data-i18n="modal_kpi_aum">期末规模 / 估算新增市值</div>
+            <div id="modal-kpi-aum" class="text-base font-bold text-[#fcd34d] mt-0.5 tabular-nums">--</div>
+            <div id="modal-kpi-anchor" class="text-[11px] text-[#8b98aa] mt-0.5 tabular-nums truncate">--</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="chart-detail" class="w-full h-[380px] mt-3"></div>
     </div>
   </div>
 
@@ -865,7 +920,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=1.7.0-3"></script>
-  <script src="/static/app.js?v=1.7.0-3"></script>
+  <script src="/static/i18n.js?v=1.8.0"></script>
+  <script src="/static/app.js?v=1.8.0"></script>
 </body>
 </html>

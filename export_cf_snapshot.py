@@ -18,7 +18,7 @@ from backend.analyzer import (
     get_etf_detail_history,
 )
 from backend.db import BASE_DIR, get_latest_sync, init_db, load_universe
-from backend.national_team import build_national_team_payload
+from backend.national_team import build_cn_all_history_payload, build_national_team_payload
 
 REPORT_PATH = BASE_DIR / "docs" / "reports" / "latest_analysis_report.md"
 OUT_PATH = BASE_DIR / "data" / "cf_kv_bulk.json"
@@ -79,6 +79,22 @@ def build_kv_items(include_assets: bool = False, remote_seed_url: str = "") -> l
             )
     except Exception as exc:
         print(f"[WARN] Skipping nt_history KV upload: {exc}")
+
+    try:
+        cn_all_payload = build_cn_all_history_payload(remote_seed_url=remote_seed_url or None)
+        if cn_all_payload and cn_all_payload.get("dates"):
+            items.append(
+                {
+                    "key": "cn_all_history",
+                    "value": json.dumps(cn_all_payload, ensure_ascii=False, separators=(",", ":")),
+                }
+            )
+            print(
+                f"Included cn_all_history ({cn_all_payload.get('etf_count')} ETFs, "
+                f"{cn_all_payload.get('trading_days')} days) in KV bundle."
+            )
+    except Exception as exc:
+        print(f"[WARN] Skipping cn_all_history KV upload: {exc}")
 
     items.append(
         {

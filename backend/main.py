@@ -33,7 +33,7 @@ from backend.db import (
 )
 from backend.fetcher_cn import sync_cn_data
 from backend.fetcher_us import sync_us_data
-from backend.national_team import build_national_team_payload
+from backend.national_team import build_cn_all_history_payload, build_national_team_payload
 from backend.realtime import get_realtime_flow_data, get_realtime_intraday_series
 
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -232,6 +232,15 @@ def api_national_team_history() -> dict:
     payload = build_national_team_payload()
     if not payload or not payload.get("dates"):
         raise HTTPException(status_code=503, detail="国家队长周期历史尚未初始化，请先执行历史回填")
+    return payload
+
+
+@app.get("/api/v1/etf-flow/history/cn-all")
+def api_cn_all_history() -> dict:
+    """Return compact long-horizon (2023-10 to present) history for all monitored CN ETFs."""
+    payload = build_cn_all_history_payload()
+    if not payload or not payload.get("dates"):
+        raise HTTPException(status_code=503, detail="A股全市场长周期历史尚未初始化，请先执行历史回填")
     return payload
 
 
