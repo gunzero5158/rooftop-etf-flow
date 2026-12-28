@@ -1245,12 +1245,37 @@
     return "资金撤离";
   }
 
+  function getAdjustedCloseSeries(dates, closeArr, splitEvents) {
+    if (!closeArr || !closeArr.length) return [];
+    if (!splitEvents || !splitEvents.length) return closeArr;
+    const events = splitEvents.filter((ev) => ev && ev.date && Number(ev.factor) > 0);
+    if (!events.length) return closeArr;
+    const out = new Array(closeArr.length);
+    for (let i = 0; i < closeArr.length; i++) {
+      const v = closeArr[i];
+      if (v === null || v === undefined) {
+        out[i] = null;
+        continue;
+      }
+      const d = dates[i] || "";
+      let mult = 1;
+      for (const ev of events) {
+        if (d < ev.date) {
+          mult /= Number(ev.factor);
+        }
+      }
+      out[i] = Number((Number(v) * mult).toFixed(4));
+    }
+    return out;
+  }
+
   function computeSingleEtfRangeMetrics(data, etf, startIdx, endIdx) {
     const dates = data?.dates || [];
     const hs300 = data?.hs300 || [];
     const shArr = etf?.adj_shares || etf?.shares || [];
     const navArr = etf?.nav || [];
-    const closeArr = etf?.close || [];
+    const rawCloseArr = etf?.close || [];
+    const adjCloseArr = getAdjustedCloseSeries(dates, rawCloseArr, etf?.split_events);
     const nfArr = etf?.net_flow || [];
 
     const s = Math.max(0, Math.min(dates.length - 1, startIdx));
@@ -1258,18 +1283,21 @@
 
     const firstShIdx = findValidIdxInRange(shArr, s, e, false);
     const lastShIdx = findValidIdxInRange(shArr, s, e, true);
-    const firstCloseIdx = findValidIdxInRange(closeArr, s, e, false);
-    const lastCloseIdx = findValidIdxInRange(closeArr, s, e, true);
+    const firstCloseIdx = findValidIdxInRange(adjCloseArr, s, e, false);
+    const lastCloseIdx = findValidIdxInRange(adjCloseArr, s, e, true);
 
     const startSh = firstShIdx >= 0 ? Number(shArr[firstShIdx]) : 0;
     const endSh = lastShIdx >= 0 ? Number(shArr[lastShIdx]) : 0;
-    const startClose = firstCloseIdx >= 0 ? Number(closeArr[firstCloseIdx]) : null;
-    const endClose = lastCloseIdx >= 0 ? Number(closeArr[lastCloseIdx]) : null;
-    const endNavRaw = lastShIdx >= 0 ? (navArr[lastShIdx] ?? closeArr[lastShIdx]) : null;
+    const startAdjClose = firstCloseIdx >= 0 ? Number(adjCloseArr[firstCloseIdx]) : null;
+    const endAdjClose = lastCloseIdx >= 0 ? Number(adjCloseArr[lastCloseIdx]) : null;
+    const endRawClose = lastCloseIdx >= 0 ? Number(rawCloseArr[lastCloseIdx]) : null;
+    const endNavRaw = lastShIdx >= 0 ? (navArr[lastShIdx] ?? rawCloseArr[lastShIdx]) : null;
     const endNav = endNavRaw !== null && endNavRaw !== undefined ? Number(endNavRaw) : 0;
 
     const periodPctChg =
-      startClose && endClose && startClose > 0 ? ((endClose - startClose) / startClose) * 100 : 0;
+      startAdjClose && endAdjClose && startAdjClose > 0
+        ? ((endAdjClose - startAdjClose) / startAdjClose) * 100
+        : 0;
 
     let netFlow = 0;
     let grossBuy = 0;
@@ -1326,7 +1354,7 @@
       startDate: dates[effStartIdx] || dates[s] || "--",
       endDate: dates[effEndIdx] || dates[e] || "--",
       tradingDays: Math.max(1, effEndIdx - effStartIdx),
-      latest_close: endClose ?? 0,
+      latest_close: endRawClose ?? 0,
       period_pct_chg: Number(periodPctChg.toFixed(2)),
       net_flow: Number(netFlow.toFixed(2)),
       gross_buy: Number(grossBuy.toFixed(2)),
@@ -3635,7 +3663,8 @@
 
     const shArr = etf.adj_shares || [];
     const navArr = etf.nav || [];
-    const closeArr = etf.close || [];
+    const rawCloseArr = etf.close || [];
+    const closeArr = getAdjustedCloseSeries(dates, rawCloseArr, etf.split_events);
     const nfArr = etf.net_flow || [];
 
     const firstValidSh = findValidIdxInRange(shArr, 0, n - 1, false);
@@ -3701,7 +3730,7 @@
           {
             name: cumLabel,
             type: "line",
-            yAxisIndex: 0,
+            yAxisIndex: 2,
             data: cumFlow,
             showSymbol: false,
             itemStyle: { color: "#2dd4bf" },
@@ -3793,18 +3822,23 @@
           ? [
               {
                 type: "value",
-                name: unitYi,
+                name: `${en ? "Daily" : "单日"}(${unitYi})`,
                 nameTextStyle: { color: "#8b98aa", fontSize: 11 },
                 splitLine: { lineStyle: { color: "#1c2432" } },
                 axisLabel: { color: "#8b98aa", fontSize: 11 },
               },
               {
                 type: "value",
-                name: en ? "Price" : "价格",
+                name: en ? "Price" : "前复权价",
                 scale: true,
                 nameTextStyle: { color: "#fbbf24", fontSize: 11 },
                 splitLine: { show: false },
                 axisLabel: { color: "#fbbf24", fontSize: 11 },
+              },
+              {
+                type: "value",
+                show: false,
+                scale: true,
               },
             ]
           : [
