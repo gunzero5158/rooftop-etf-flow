@@ -94,7 +94,7 @@
   <!-- SEO_HEAD_END -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=1.7.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.7.0-2" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -180,22 +180,6 @@
         </div>
         <div class="text-xs text-[#9aa7b8] leading-relaxed" data-i18n="hero_pm_sub">
           上交所 / 深交所 / ETFdb 一级市场真实申赎口径 · 追踪核心宽基点位锚、宽基簇配置与中长期轮动
-        </div>
-      </button>
-
-      <button type="button" class="mode-hero-card" data-view="national_team">
-        <div class="flex items-center justify-between gap-2 w-full">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8] shadow-[0_0_8px_#38bdf8] shrink-0"></span>
-            <span class="text-sm sm:text-[15px] font-bold text-white truncate" data-i18n="hero_nt_title">国家队长周期筹码（2023.10 至今）</span>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span id="hero-nt-date-pill" class="badge-tag bg-[#1c2030] text-[#7dd3fc] border border-[#38bdf8]/35" data-i18n="pill_nt_default">2023.10 ~ 最新</span>
-            <span class="mode-state-pill badge-tag bg-[#263244] text-[#8b98aa] border border-[#334155]" data-i18n="pill_click_switch">点击切换</span>
-          </div>
-        </div>
-        <div class="text-xs text-[#9aa7b8] leading-relaxed" data-i18n="hero_nt_sub">
-          独立长周期模块 · 估算 2023 年底汇金入场以来国家队持有金额、总份额、高低点锚及单只 ETF 拆解
         </div>
       </button>
 
@@ -313,13 +297,10 @@
               <h3 class="text-sm font-bold text-white" id="chart-ts-title">沪深300点位 vs 汪汪队宽基净流向（近60交易日）</h3>
               <p class="text-[11px] text-[#8b98aa] mt-0.5" id="chart-ts-sub">柱图纯看沪深300/上证50核心宽基（民间戏称“汪汪队”代理池）；青色虚线对比全板块流向</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="seg-group" id="ts-flow-mode">
-                <button class="seg-btn active" data-tsmode="core" data-i18n="ts_mode_core">汪汪队</button>
-                <button class="seg-btn" data-tsmode="market_broad" data-i18n="ts_mode_broad">市场宽基</button>
-                <button class="seg-btn" data-tsmode="sector" data-i18n="ts_mode_sector">各板块合计</button>
-              </div>
-              <button type="button" id="btn-jump-nt" class="zq-btn-secondary text-[11px] !py-1 !px-2.5 !text-[#7dd3fc] !border-[#38bdf8]/40" data-i18n="btn_jump_nt">2023.10 以来长周期 →</button>
+            <div class="seg-group" id="ts-flow-mode">
+              <button class="seg-btn active" data-tsmode="core" data-i18n="ts_mode_core">汪汪队</button>
+              <button class="seg-btn" data-tsmode="market_broad" data-i18n="ts_mode_broad">市场宽基</button>
+              <button class="seg-btn" data-tsmode="sector" data-i18n="ts_mode_sector">各板块合计</button>
             </div>
           </div>
           <div id="chart-timeseries" class="w-full h-[330px]"></div>
@@ -369,17 +350,115 @@
         </div>
       </section>
 
-      <!-- Full ETF Detail Table -->
+      <!-- National Team Long-Horizon Module (CN Only, directly above ETF Detail Table) -->
+      <section id="nt-long-horizon-section" class="space-y-4">
+        <div class="card-panel p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                <span class="w-1 h-4 bg-[#fbbf24] rounded-full"></span>
+                <span data-i18n="nt_section_title">国家队长周期筹码追踪（2023.10 至今）</span>
+              </h2>
+              <p class="text-[11px] text-[#8b98aa] mt-0.5" data-i18n="nt_section_sub">
+                独立长周期模块 · 追踪 2023 年底汇金入场以来国家队整体与个体 ETF 持有份额、估算持有金额及高低点锚
+              </p>
+            </div>
+            <span id="nt-window-pill" class="zq-status-pill px-3 py-1 text-xs tabular-nums text-[#d8e1ea]">--</span>
+          </div>
+
+          <!-- Controls Row -->
+          <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-[#263244]/70">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="nt-target-select" class="text-xs text-[#a8b5c7] font-semibold" data-i18n="nt_scope_lbl">观察对象：</label>
+              <select id="nt-target-select" class="nt-select min-w-[210px]">
+                <option value="ALL" data-i18n="nt_scope_all">国家队核心池整体（9只合计）</option>
+              </select>
+
+              <div class="seg-group" id="nt-range-presets">
+                <button type="button" class="seg-btn active" data-ntrange="all" data-i18n="nt_range_all">2023.10至今</button>
+                <button type="button" class="seg-btn" data-ntrange="2y" data-i18n="nt_range_2y">近2年</button>
+                <button type="button" class="seg-btn" data-ntrange="1y" data-i18n="nt_range_1y">近1年</button>
+                <button type="button" class="seg-btn" data-ntrange="6m" data-i18n="nt_range_6m">近半年</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="date" id="nt-start-date" class="nt-date-input tabular-nums" aria-label="Start Date" />
+              <span class="text-xs text-[#787b86]">~</span>
+              <input type="date" id="nt-end-date" class="nt-date-input tabular-nums" aria-label="End Date" />
+
+              <div class="seg-group" id="nt-chart-mode">
+                <button type="button" class="seg-btn active" data-ntmode="value" data-i18n="nt_mode_value">持有金额与买卖流</button>
+                <button type="button" class="seg-btn" data-ntmode="shares" data-i18n="nt_mode_shares">持有份额变化</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Long-Horizon KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="zq-insight-card p-3.5 border-t-2 border-t-[#fbbf24]">
+              <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
+                <span id="nt-kpi-mv-title" data-i18n="nt_kpi_mv_title">估算国家队持有金额（当前市值）</span>
+                <span class="text-[11px] text-[#fbbf24] font-semibold">亿元</span>
+              </div>
+              <div id="nt-kpi-mv" class="text-2xl font-bold text-[#fcd34d] mt-1 tabular-nums">--</div>
+              <div id="nt-kpi-mv-sub" class="text-[11px] text-[#8b98aa] mt-1 tabular-nums truncate">--</div>
+            </div>
+
+            <div class="zq-insight-card p-3.5 border-t-2 border-t-[#2dd4bf]">
+              <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
+                <span data-i18n="nt_kpi_buy_title">区间累计净买入（总买 − 总卖）</span>
+                <span class="text-[11px] text-[#787b86]">亿元</span>
+              </div>
+              <div id="nt-kpi-net-buy" class="text-2xl font-bold mt-1 tabular-nums">--</div>
+              <div id="nt-kpi-gross-sub" class="text-[11px] text-[#8b98aa] mt-1 tabular-nums truncate">--</div>
+            </div>
+
+            <div class="zq-insight-card p-3.5 border-t-2 border-t-[#38bdf8]">
+              <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
+                <span data-i18n="nt_kpi_sh_title">持有份额变化（拆并复权）</span>
+                <span class="text-[11px] text-[#787b86]">亿份</span>
+              </div>
+              <div id="nt-kpi-shares-chg" class="text-2xl font-bold mt-1 tabular-nums">--</div>
+              <div id="nt-kpi-shares-sub" class="text-[11px] text-[#8b98aa] mt-1 tabular-nums truncate">--</div>
+            </div>
+
+            <div class="zq-insight-card p-3.5">
+              <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
+                <span data-i18n="nt_kpi_anchor_title">买入 / 卖出点位锚（沪深300）</span>
+                <span id="nt-kpi-days-badge" class="badge-tag bg-[#1c2030] text-[#7dd3fc] border border-[#263244] tabular-nums">--</span>
+              </div>
+              <div id="nt-kpi-anchors" class="text-xl font-bold text-white mt-1 tabular-nums">--</div>
+              <div id="nt-kpi-aum-sub" class="text-[11px] text-[#8b98aa] mt-1 tabular-nums truncate">--</div>
+            </div>
+          </div>
+
+          <!-- Long-Horizon Interactive Chart -->
+          <div id="chart-nt-main" class="w-full h-[400px]"></div>
+
+          <!-- Compact Methodology Footnote -->
+          <div class="text-[11px] text-[#8b98aa] leading-relaxed pt-2 border-t border-[#263244]/70" data-i18n-html="nt_note_html">
+            <strong class="text-[#cbd5e1]">估算口径说明：</strong>以 2023-10-20（汇金首次公告增持 ETF 前一交易日）作为基期零点，按每只核心 ETF 的 <code class="text-[#cbd5e1]">max(0, 期末复权份额 − 起算基期份额) × 期末单位净值</code> 加总估算国家队增量持有金额（市值），未含 2023-10 前的存量底仓，且包含同期少量跟随申购资金；已自动对 510310、510100 等历史份额合并做复权校准，避免出现虚假资金跳变。
+          </div>
+        </div>
+      </section>
+
+      <!-- Full ETF Detail Table (Integrated Long-Horizon National Team Mode + Full Period Mode) -->
       <section class="card-panel overflow-hidden">
         <div class="p-4 border-b border-[#263244] flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <h3 class="text-sm font-bold text-white mr-2" data-i18n="table_detail_title">监控标的明细（点击行查看历史份额与资金流趋势）</h3>
-            <div class="seg-group" id="cat-filter">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h3 id="table-detail-title" class="text-sm font-bold text-white" data-i18n="table_detail_title">监控标的明细（点击行查看历史份额与资金流趋势）</h3>
+            <div class="seg-group" id="pm-detail-mode">
+              <button type="button" class="seg-btn active" data-dmode="nt_long" data-i18n="nt_mode_long">★ 国家队长周期统计 (9)</button>
+              <button type="button" class="seg-btn" data-dmode="period" data-i18n="nt_mode_period">当前周期明细</button>
+            </div>
+            <div class="seg-group hidden" id="cat-filter">
               <button class="seg-btn active" data-cat="all" data-i18n="cat_all">全部</button>
               <button class="seg-btn" data-cat="broad" data-i18n="cat_broad">宽基</button>
               <button class="seg-btn" data-cat="sector_theme" data-i18n="cat_sector_theme">行业题材</button>
               <button class="seg-btn" data-cat="macro" data-i18n="cat_macro">宏观锚</button>
             </div>
+            <button type="button" id="btn-nt-back-pool" class="zq-btn-secondary hidden text-xs" data-i18n="nt_btn_back_pool">返回核心池整体</button>
           </div>
           <div class="flex items-center gap-2">
             <input
@@ -394,147 +473,10 @@
 
         <div class="table-container max-h-[520px]">
           <table class="etf-table">
-            <thead>
-              <tr>
-                <th data-sort="code" data-i18n="th_code">代码</th>
-                <th data-sort="name" data-i18n="th_name">名称 / 所属簇</th>
-                <th data-sort="category" data-i18n="th_category">分类</th>
-                <th data-sort="latest_close" data-i18n="th_close">最新价</th>
-                <th data-sort="period_pct_chg" data-i18n="th_period_chg">区间涨跌</th>
-                <th data-sort="net_flow" data-i18n="th_net_flow">区间净流入</th>
-                <th data-sort="flow_pct_aum" data-i18n="th_flow_aum">占规模比</th>
-                <th data-sort="latest_aum" data-i18n="th_aum">最新规模</th>
-                <th data-sort="quadrant" data-i18n="th_quadrant">行为象限</th>
-              </tr>
-            </thead>
+            <thead id="etf-table-head"></thead>
             <tbody id="etf-table-body" class="tabular-nums"></tbody>
           </table>
         </div>
-      </section>
-    </div>
-
-    <!-- ==================== VIEW 1.5: NATIONAL TEAM LONG-HORIZON HOLDINGS (SINCE OCT 2023) ==================== -->
-    <div id="view-national-team" class="space-y-5 hidden">
-      <!-- Toolbar: Target Selector, Date Range Presets, Custom Dates, Chart Mode -->
-      <section class="card-panel p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <label for="nt-target-select" class="text-xs text-[#a8b5c7] font-semibold" data-i18n="nt_scope_lbl">观察对象：</label>
-          <select id="nt-target-select" class="nt-select min-w-[220px]">
-            <option value="ALL" data-i18n="nt_scope_all">国家队核心池整体（9只合计）</option>
-          </select>
-
-          <div class="seg-group" id="nt-range-presets">
-            <button type="button" class="seg-btn active" data-ntrange="all" data-i18n="nt_range_all">2023.10至今</button>
-            <button type="button" class="seg-btn" data-ntrange="2y" data-i18n="nt_range_2y">近2年</button>
-            <button type="button" class="seg-btn" data-ntrange="1y" data-i18n="nt_range_1y">近1年</button>
-            <button type="button" class="seg-btn" data-ntrange="6m" data-i18n="nt_range_6m">近半年</button>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <input type="date" id="nt-start-date" class="nt-date-input tabular-nums" aria-label="Start Date" />
-          <span class="text-xs text-[#787b86]">~</span>
-          <input type="date" id="nt-end-date" class="nt-date-input tabular-nums" aria-label="End Date" />
-
-          <div class="seg-group" id="nt-chart-mode">
-            <button type="button" class="seg-btn active" data-ntmode="value" data-i18n="nt_mode_value">持有金额与买卖流</button>
-            <button type="button" class="seg-btn" data-ntmode="shares" data-i18n="nt_mode_shares">持有份额变化</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4 Long-Horizon KPI Cards -->
-      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div class="card-panel p-4 border-t-2 border-t-[#fbbf24]">
-          <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
-            <span id="nt-kpi-mv-title" data-i18n="nt_kpi_mv_title">估算国家队持有金额（当前市值）</span>
-            <span class="text-[11px] text-[#fbbf24] font-semibold">亿元</span>
-          </div>
-          <div id="nt-kpi-mv" class="text-2xl font-bold text-[#fcd34d] mt-1.5 tabular-nums">--</div>
-          <div id="nt-kpi-mv-sub" class="text-xs text-[#8b98aa] mt-1.5 tabular-nums truncate">--</div>
-        </div>
-
-        <div class="card-panel p-4 border-t-2 border-t-[#2dd4bf]">
-          <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
-            <span data-i18n="nt_kpi_buy_title">区间累计净买入（总买 − 总卖）</span>
-            <span class="text-[11px] text-[#787b86]">亿元</span>
-          </div>
-          <div id="nt-kpi-net-buy" class="text-2xl font-bold mt-1.5 tabular-nums">--</div>
-          <div id="nt-kpi-gross-sub" class="text-xs text-[#8b98aa] mt-1.5 tabular-nums truncate">--</div>
-        </div>
-
-        <div class="card-panel p-4 border-t-2 border-t-[#38bdf8]">
-          <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
-            <span data-i18n="nt_kpi_sh_title">持有份额变化（拆并复权）</span>
-            <span class="text-[11px] text-[#787b86]">亿份</span>
-          </div>
-          <div id="nt-kpi-shares-chg" class="text-2xl font-bold mt-1.5 tabular-nums">--</div>
-          <div id="nt-kpi-shares-sub" class="text-xs text-[#8b98aa] mt-1.5 tabular-nums truncate">--</div>
-        </div>
-
-        <div class="card-panel p-4">
-          <div class="text-xs text-[#a8b5c7] flex items-center justify-between gap-1">
-            <span data-i18n="nt_kpi_anchor_title">买入 / 卖出点位锚（沪深300）</span>
-            <span id="nt-kpi-days-badge" class="badge-tag bg-[#1c2030] text-[#7dd3fc] border border-[#263244] tabular-nums">--</span>
-          </div>
-          <div id="nt-kpi-anchors" class="text-xl font-bold text-white mt-1.5 tabular-nums">--</div>
-          <div id="nt-kpi-aum-sub" class="text-xs text-[#8b98aa] mt-1.5 tabular-nums truncate">--</div>
-        </div>
-      </section>
-
-      <!-- Main Long-Horizon Chart with Interactive dataZoom Slider -->
-      <section class="card-panel p-4 sm:p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div>
-            <h2 id="nt-chart-title" class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-              <span class="w-1 h-4 bg-[#38bdf8] rounded-full"></span>
-              <span data-i18n="nt_chart_title">国家队长周期筹码走势（支持底部滑块自由选区）</span>
-            </h2>
-            <p id="nt-chart-sub" class="text-[11px] text-[#8b98aa] mt-0.5" data-i18n="nt_chart_sub">
-              左轴展示估算持有市值/累计净买入或复权总份额；右轴对照沪深300点位与汇金关键公告节点
-            </p>
-          </div>
-          <div class="flex items-center gap-2 text-xs">
-            <span id="nt-window-pill" class="zq-status-pill px-3 py-1 tabular-nums text-[#d8e1ea]">--</span>
-          </div>
-        </div>
-        <div id="chart-nt-main" class="w-full h-[430px]"></div>
-      </section>
-
-      <!-- 9 Core ETFs Breakdown Table -->
-      <section class="card-panel p-4 sm:p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h3 class="text-sm font-bold text-white" data-i18n="nt_table_title">国家队核心池（9只 ETF）所选区间拆解对照</h3>
-            <p class="text-[11px] text-[#8b98aa] mt-0.5" data-i18n="nt_table_sub">
-              点击任意一行可切换至该单只 ETF 长周期走势，再次点击「核心池整体」返回合计视角
-            </p>
-          </div>
-          <button type="button" id="btn-nt-back-pool" class="zq-btn-secondary hidden" data-i18n="nt_btn_back_pool">返回核心池整体</button>
-        </div>
-
-        <div class="table-container">
-          <table class="etf-table">
-            <thead>
-              <tr>
-                <th data-i18n="nt_th_etf">ETF 标的</th>
-                <th data-i18n="nt_th_start_sh">期初份额(亿份)</th>
-                <th data-i18n="nt_th_end_sh">期末份额(亿份)</th>
-                <th data-i18n="nt_th_chg_sh">区间净增份额</th>
-                <th data-i18n="nt_th_net_buy">区间净买入(亿)</th>
-                <th data-i18n="nt_th_est_mv">估算新增市值(亿)</th>
-                <th data-i18n="nt_th_aum">期末总规模(亿)</th>
-                <th data-i18n="nt_th_anchor">买入点位锚</th>
-              </tr>
-            </thead>
-            <tbody id="nt-etf-table-body" class="tabular-nums"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Methodology Notice -->
-      <section class="card-panel p-3.5 sm:p-4 text-[11px] sm:text-xs text-[#8b98aa] leading-relaxed" data-i18n-html="nt_note_html">
-        <strong class="text-[#cbd5e1]">估算口径说明：</strong>以 2023-10-20（汇金首次公告增持 ETF 前一交易日）作为基期零点，按每只核心 ETF 的 <code class="text-[#cbd5e1]">max(0, 期末复权份额 − 起算基期份额) × 期末单位净值</code> 加总估算国家队增量持有金额（市值），未含 2023-10 前的存量底仓，且包含同期少量跟随申购资金；已自动对 510310、510100 等历史份额合并做复权校准，避免出现虚假资金跳变。
       </section>
     </div>
 
@@ -923,7 +865,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=1.7.0"></script>
-  <script src="/static/app.js?v=1.7.0"></script>
+  <script src="/static/i18n.js?v=1.7.0-2"></script>
+  <script src="/static/app.js?v=1.7.0-2"></script>
 </body>
 </html>

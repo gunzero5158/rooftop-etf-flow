@@ -35,13 +35,16 @@
 
   const state = {
     lang: initialLang, // "zh" | "en"
-    viewMode: "postmarket", // "postmarket" | "national_team" | "realtime"
+    viewMode: "postmarket", // "postmarket" | "realtime"
     market: initialLang === "en" ? "US" : "CN",
     period: "5d",
     categoryFilter: "all",
     search: "",
     sortKey: "net_flow",
     sortDesc: true,
+    pmDetailMode: "nt_long", // "nt_long" | "period" (CN only; US always uses "period")
+    ntSortKey: "windowEstAddedMv",
+    ntSortDesc: true,
     tsFlowMode: "core", // "core" | "market_broad" | "sector"
     pmSectorMode: "group", // "group" | "cluster" | "etf"
     pmQMode: "matrix", // "matrix" | "scatter"
@@ -344,6 +347,7 @@
     renderClustersChart(d);
     renderSectorsChart(d);
     renderQuadrantChart(d);
+    syncNationalTeamSectionVisibility();
     renderTable();
   }
 
@@ -1149,10 +1153,158 @@
   }
 
   function renderTable() {
+    const en = isEn();
+    const isCn = state.market === "CN";
+    const modeSwitchEl = document.getElementById("pm-detail-mode");
+    const catFilterEl = document.getElementById("cat-filter");
+    const backBtn = document.getElementById("btn-nt-back-pool");
+    const thead = document.getElementById("etf-table-head");
+    const tbody = document.getElementById("etf-table-body");
+    if (!thead || !tbody) return;
+
+    if (modeSwitchEl) {
+      modeSwitchEl.classList.toggle("hidden", !isCn);
+      modeSwitchEl.querySelectorAll(".seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.dmode === state.pmDetailMode);
+      });
+    }
+
+    const useNtLong = isCn && state.pmDetailMode === "nt_long";
+    if (catFilterEl) catFilterEl.classList.toggle("hidden", useNtLong);
+    if (backBtn) backBtn.classList.toggle("hidden", !useNtLong || state.ntTarget === "ALL");
+
+    const titleEl = document.getElementById("table-detail-title");
+    if (useNtLong) {
+      const data = state.ntData;
+      if (titleEl) {
+        titleEl.textContent = en
+          ? "Monitored ETFs — National Team Long-Horizon Trend (Click Row to Switch Curve)"
+          : "监控标的明细（国家队长周期趋势统计 · 点击行切换上方单只走势）";
+      }
+      thead.innerHTML = `
+        <tr>
+          <th data-ntsort="code">${en ? "ETF" : "ETF 标的"}</th>
+          <th data-ntsort="startSharesYi">${en ? "Start Shares (100M)" : "期初份额(亿份)"}</th>
+          <th data-ntsort="endSharesYi">${en ? "End Shares (100M)" : "期末份额(亿份)"}</th>
+          <th data-ntsort="netAddedSharesYi">${en ? "Net Added Shares" : "区间净增份额"}</th>
+          <th data-ntsort="windowNetBuy">${en ? "Window Net Buy (¥100M)" : "区间净买入(亿)"}</th>
+          <th data-ntsort="windowEstAddedMv">${en ? "Est. Added Value (¥100M)" : "估算新增市值(亿)"}</th>
+          <th data-ntsort="endTotalAum">${en ? "End AUM (¥100M)" : "期末总规模(亿)"}</th>
+          <th data-ntsort="buyAnchor300">${en ? "Buy Anchor" : "买入点位锚"}</th>
+          <th>${en ? "Detail" : "走势"}</th>
+        </tr>
+      `;
+      if (!data?.dates?.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-[#8b98aa] py-6">${en ? "Loading long-horizon history..." : "正在加载 2023.10 以来长周期数据..."}</td></tr>`;
+        return;
+      }
+
+      const dates = data.dates;
+      const sIdx = Math.max(0, Math.min(dates.length - 1, state.ntStartIdx));
+      const eIdx = Math.max(sIdx, Math.min(dates.length - 1, state.ntEndIdx));
+      const kw = state.search.trim().toLowerCase();
+
+      let rows = data.etfs
+        .map((etf) => ({ etf, stats: computeNtMetricsForEtfs(data, [etf], sIdx, eIdx) }))
+        .filter(({ etf }) => {
+          if (!kw) return true;
+          const nm = trName(etf.name, etf.code).toLowerCase();
+          return (
+            etf.code.toLowerCase().includes(kw) ||
+            (etf.name || "").toLowerCase().includes(kw) ||
+            nm.includes(kw) ||
+            (etf.cluster_name || "").toLowerCase().includes(kw)
+          );
+        });
+
+      const sKey = state.ntSortKey || "windowEstAddedMv";
+      rows.sort((a, b) => {
+        if (sKey === "code") {
+          return state.ntSortDesc
+            ? b.etf.code.localeCompare(a.etf.code)
+            : a.etf.code.localeCompare(b.etf.code);
+        }
+        const av = a.stats[sKey] ?? -Infinity;
+        const bv = b.stats[sKey] ?? -Infinity;
+        return state.ntSortDesc ? bv - av : av - bv;
+      });
+
+      tbody.innerHTML = rows
+        .map(({ etf, stats }) => {
+          const isSel = state.ntTarget === etf.code;
+          const dispName = trName(etf.name, etf.code);
+          const splitBadge =
+            etf.split_events && etf.split_events.length
+              ? `<span class="badge-tag bg-[#1c2030] text-[#fbbf24] border border-[#fbbf24]/35 ml-1" title="${en ? "Share split/consolidation adjusted" : "已对历史份额折算合并做复权校准"}">${en ? "Adj" : "复权"}</span>`
+              : "";
+          const chgColor = stats.netAddedSharesYi >= 0 ? colorUp() : colorDown();
+          const buyColor = stats.windowNetBuy >= 0 ? colorUp() : colorDown();
+          return `
+            <tr class="cursor-pointer ${isSel ? "nt-row-active" : ""}" data-nt-etf="${escapeHtml(etf.code)}">
+              <td>
+                <div class="font-medium text-white flex items-center flex-wrap gap-1">
+                  <span class="font-mono font-semibold text-[#2dd4bf]">${escapeHtml(etf.code)}</span>
+                  <span>${escapeHtml(dispName)}</span>
+                  <span class="text-[#fbbf24]" title="${en ? "Core Proxy Pool" : "汪汪队核心代理池"}">★</span>
+                  ${splitBadge}
+                </div>
+                <div class="text-[11px] text-[#787b86]">${escapeHtml(trName(etf.cluster_name))} · ${escapeHtml(etf.exchange)}</div>
+              </td>
+              <td class="text-[#cbd5e1]">${fmtNum(stats.startSharesYi, 2)}</td>
+              <td class="text-white font-semibold">${fmtNum(stats.endSharesYi, 2)}</td>
+              <td class="font-semibold" style="color:${chgColor}">${stats.netAddedSharesYi >= 0 ? "+" : ""}${fmtNum(stats.netAddedSharesYi, 2)}</td>
+              <td class="font-semibold" style="color:${buyColor}">${stats.windowNetBuy >= 0 ? "+" : ""}${fmtNum(stats.windowNetBuy, 2)}</td>
+              <td class="font-bold text-[#fcd34d]">${fmtNum(stats.windowEstAddedMv, 2)}</td>
+              <td class="text-[#d8e1ea]">${fmtNum(stats.endTotalAum, 2)}</td>
+              <td class="text-[#7dd3fc]">${stats.buyAnchor300 ? fmtNum(stats.buyAnchor300, 0) : "--"}</td>
+              <td>
+                <button type="button" class="zq-btn-secondary !py-1 !px-2 text-[11px]" data-open-modal="${escapeHtml(etf.code)}">${en ? "Chart" : "弹窗"}</button>
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      tbody.querySelectorAll("tr[data-nt-etf]").forEach((tr) => {
+        tr.addEventListener("click", (evt) => {
+          const modalBtn = evt.target.closest("[data-open-modal]");
+          if (modalBtn) {
+            openDetailModal(modalBtn.dataset.openModal);
+            return;
+          }
+          const code = tr.dataset.ntEtf;
+          state.ntTarget = state.ntTarget === code ? "ALL" : code;
+          const sel = document.getElementById("nt-target-select");
+          if (sel) sel.value = state.ntTarget;
+          renderNationalTeamAll(false);
+        });
+      });
+      return;
+    }
+
+    // Standard current-period full ETF detail table
+    if (titleEl) {
+      titleEl.textContent = en
+        ? "Monitored ETFs Detail (Click Row for History & Flow Trend)"
+        : "监控标的明细（点击行查看历史份额与资金流趋势）";
+    }
+    thead.innerHTML = `
+      <tr>
+        <th data-sort="code">${en ? "Ticker" : "代码"}</th>
+        <th data-sort="name">${en ? "Name / Cluster" : "名称 / 所属簇"}</th>
+        <th data-sort="category">${en ? "Category" : "分类"}</th>
+        <th data-sort="latest_close">${en ? "Close" : "最新价"}</th>
+        <th data-sort="period_pct_chg">${en ? "Period Chg" : "区间涨跌"}</th>
+        <th data-sort="net_flow">${en ? "Net Flow" : "区间净流入"}</th>
+        <th data-sort="flow_pct_aum">${en ? "Flow / AUM" : "占规模比"}</th>
+        <th data-sort="latest_aum">${en ? "Latest AUM" : "最新规模"}</th>
+        <th data-sort="quadrant">${en ? "Quadrant" : "行为象限"}</th>
+      </tr>
+    `;
+
     const d = state.data;
     if (!d) return;
 
-    const en = isEn();
     const u = trUnit(d.unit);
     const kw = state.search.trim().toLowerCase();
     let rows = (d.etfs || []).filter((item) => {
@@ -1196,7 +1348,6 @@
           macro: '<span class="badge-tag bg-[#2a2e39] text-[#a8b5c7] border border-[#363c4e]">宏观</span>',
         };
 
-    const tbody = document.getElementById("etf-table-body");
     tbody.innerHTML = rows
       .map((r) => {
         const flowCls = classForVal(r.net_flow, d.market);
@@ -2271,7 +2422,7 @@
     const activeTxt = en ? "● Active View" : "● 当前视图";
     const switchTxt = en ? "Switch View" : "点击切换";
     document.querySelectorAll("#view-mode-switch .mode-hero-card").forEach((card) => {
-      card.classList.remove("active-teal", "active-gold", "active-sky");
+      card.classList.remove("active-teal", "active-gold");
       const pill = card.querySelector(".mode-state-pill");
       if (card.dataset.view === state.viewMode) {
         if (state.viewMode === "realtime") {
@@ -2279,12 +2430,6 @@
           if (pill) {
             pill.textContent = activeTxt;
             pill.className = "mode-state-pill badge-tag bg-[#fbbf24]/20 text-[#fcd34d] border border-[#fbbf24]/50";
-          }
-        } else if (state.viewMode === "national_team") {
-          card.classList.add("active-sky");
-          if (pill) {
-            pill.textContent = activeTxt;
-            pill.className = "mode-state-pill badge-tag bg-[#38bdf8]/20 text-[#7dd3fc] border border-[#38bdf8]/50";
           }
         } else {
           card.classList.add("active-teal");
@@ -2332,8 +2477,6 @@
       const u = new URL(window.location.href);
       if (state.viewMode === "realtime") {
         u.searchParams.set("view", "realtime");
-      } else if (state.viewMode === "national_team") {
-        u.searchParams.set("view", "national_team");
       } else {
         u.searchParams.delete("view");
       }
@@ -2655,60 +2798,10 @@
         ? `End Pool AUM: ${fmtNum(m.endTotalAum, 2)} ¥100M`
         : `区间期末总规模：${fmtNum(m.endTotalAum, 2)} 亿元`;
 
-    // Back-to-pool button visibility
-    const backBtn = document.getElementById("btn-nt-back-pool");
-    if (backBtn) {
-      backBtn.classList.toggle("hidden", state.ntTarget === "ALL");
+    // Sync integrated ETF detail table when in CN long-horizon mode
+    if (state.market === "CN" && state.pmDetailMode === "nt_long") {
+      renderTable();
     }
-
-    // 9 Core ETFs Breakdown Table
-    const tbody = document.getElementById("nt-etf-table-body");
-    if (!tbody) return;
-    const rows = data.etfs
-      .map((etf) => ({ etf, stats: computeNtMetricsForEtfs(data, [etf], sIdx, eIdx) }))
-      .sort((a, b) => b.stats.windowEstAddedMv - a.stats.windowEstAddedMv);
-
-    tbody.innerHTML = rows
-      .map(({ etf, stats }) => {
-        const isSel = state.ntTarget === etf.code;
-        const dispName = trName(etf.name, etf.code);
-        const splitBadge =
-          etf.split_events && etf.split_events.length
-            ? `<span class="badge-tag bg-[#1c2030] text-[#fbbf24] border border-[#fbbf24]/35 ml-1" title="${en ? "Share split/consolidation adjusted" : "已对历史份额折算合并做复权校准"}">${en ? "Adj" : "复权"}</span>`
-            : "";
-        const chgColor = stats.netAddedSharesYi >= 0 ? colorUp() : colorDown();
-        const buyColor = stats.windowNetBuy >= 0 ? colorUp() : colorDown();
-        return `
-          <tr class="cursor-pointer hover:bg-[#182231] transition-colors ${isSel ? "nt-row-active" : ""}" data-nt-etf="${etf.code}">
-            <td>
-              <div class="font-semibold text-white flex items-center flex-wrap gap-1">
-                <span>${dispName}</span>
-                <span class="text-[11px] text-[#787b86] font-normal">${etf.code}</span>
-                ${splitBadge}
-              </div>
-              <div class="text-[11px] text-[#8b98aa]">${trName(etf.cluster_name)} · ${etf.exchange}</div>
-            </td>
-            <td class="text-[#cbd5e1]">${fmtNum(stats.startSharesYi, 2)}</td>
-            <td class="text-white font-semibold">${fmtNum(stats.endSharesYi, 2)}</td>
-            <td class="font-semibold" style="color:${chgColor}">${stats.netAddedSharesYi >= 0 ? "+" : ""}${fmtNum(stats.netAddedSharesYi, 2)}</td>
-            <td class="font-semibold" style="color:${buyColor}">${stats.windowNetBuy >= 0 ? "+" : ""}${fmtNum(stats.windowNetBuy, 2)}</td>
-            <td class="font-bold text-[#fcd34d]">${fmtNum(stats.windowEstAddedMv, 2)}</td>
-            <td class="text-[#d8e1ea]">${fmtNum(stats.endTotalAum, 2)}</td>
-            <td class="text-[#7dd3fc]">${stats.buyAnchor300 ? fmtNum(stats.buyAnchor300, 0) : "--"}</td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    tbody.querySelectorAll("tr[data-nt-etf]").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const code = tr.dataset.ntEtf;
-        state.ntTarget = state.ntTarget === code ? "ALL" : code;
-        const sel = document.getElementById("nt-target-select");
-        if (sel) sel.value = state.ntTarget;
-        renderNationalTeamAll(false);
-      });
-    });
   }
 
   function renderNationalTeamChart(data, resetZoom = false) {
@@ -3004,21 +3097,30 @@
     }
   }
 
+  function syncNationalTeamSectionVisibility() {
+    const sec = document.getElementById("nt-long-horizon-section");
+    if (!sec) return;
+    const show = state.market === "CN" && state.viewMode === "postmarket";
+    sec.classList.toggle("hidden", !show);
+    if (!show) return;
+    if (!state.ntData) {
+      loadNationalTeamHistory();
+    } else {
+      renderNationalTeamAll(false);
+    }
+  }
+
   function switchViewMode(view) {
-    if (view === "realtime") state.viewMode = "realtime";
-    else if (view === "national_team") state.viewMode = "national_team";
-    else state.viewMode = "postmarket";
+    state.viewMode = view === "realtime" ? "realtime" : "postmarket";
 
     updateModeCardPills();
     persistViewState();
     syncUrlParams();
 
     const postEl = document.getElementById("view-postmarket");
-    const ntEl = document.getElementById("view-national-team");
     const rtEl = document.getElementById("view-realtime");
 
     postEl.classList.toggle("hidden", state.viewMode !== "postmarket");
-    if (ntEl) ntEl.classList.toggle("hidden", state.viewMode !== "national_team");
     rtEl.classList.toggle("hidden", state.viewMode !== "realtime");
 
     if (state.viewMode === "realtime") {
@@ -3028,17 +3130,11 @@
         renderRealtimeAll();
         resizeAllCharts();
       }
-    } else if (state.viewMode === "national_team") {
-      if (!state.ntData) {
-        loadNationalTeamHistory();
-      } else {
-        renderNationalTeamAll(false);
-        resizeAllCharts();
-      }
     } else {
       if (!state.data || state.data.market !== state.market) {
         loadDashboard().then(() => resizeAllCharts());
       } else {
+        syncNationalTeamSectionVisibility();
         resizeAllCharts();
       }
     }
@@ -3092,7 +3188,7 @@
     if (state.data) renderAll();
     if (state.ntData) {
       populateNtTargetSelect(state.ntData);
-      if (state.viewMode === "national_team") {
+      if (state.market === "CN" && state.viewMode === "postmarket") {
         renderNationalTeamAll(false);
       }
     }
@@ -3122,7 +3218,7 @@
     if (state.data) {
       renderAll();
     }
-    if (state.ntData && state.viewMode === "national_team") {
+    if (state.ntData && state.market === "CN" && state.viewMode === "postmarket") {
       renderNationalTeamAll(false);
     }
     if (state.rtData) {
@@ -3279,10 +3375,12 @@
       card.addEventListener("click", () => switchViewMode(card.dataset.view));
     });
 
-    const jumpNtBtn = document.getElementById("btn-jump-nt");
-    if (jumpNtBtn) {
-      jumpNtBtn.addEventListener("click", () => switchViewMode("national_team"));
-    }
+    document.querySelectorAll("#pm-detail-mode .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.pmDetailMode = btn.dataset.dmode === "period" ? "period" : "nt_long";
+        renderTable();
+      });
+    });
 
     const ntTargetSel = document.getElementById("nt-target-select");
     if (ntTargetSel) {
@@ -3363,18 +3461,30 @@
       renderTable();
     });
 
-    document.querySelectorAll("table.etf-table thead th[data-sort]").forEach((th) => {
-      th.addEventListener("click", () => {
-        const key = th.dataset.sort;
-        if (state.sortKey === key) {
-          state.sortDesc = !state.sortDesc;
-        } else {
-          state.sortKey = key;
-          state.sortDesc = true;
+    const etfThead = document.getElementById("etf-table-head");
+    if (etfThead) {
+      etfThead.addEventListener("click", (evt) => {
+        const th = evt.target.closest("th[data-sort], th[data-ntsort]");
+        if (!th) return;
+        if (th.dataset.ntsort) {
+          const key = th.dataset.ntsort;
+          if (state.ntSortKey === key) state.ntSortDesc = !state.ntSortDesc;
+          else {
+            state.ntSortKey = key;
+            state.ntSortDesc = true;
+          }
+          renderTable();
+        } else if (th.dataset.sort) {
+          const key = th.dataset.sort;
+          if (state.sortKey === key) state.sortDesc = !state.sortDesc;
+          else {
+            state.sortKey = key;
+            state.sortDesc = true;
+          }
+          renderTable();
         }
-        renderTable();
       });
-    });
+    }
 
     // Realtime controls
     function stopRealtimeAutoRefresh() {
@@ -3730,7 +3840,7 @@
       if (raw) {
         const saved = JSON.parse(raw);
         if (saved && typeof saved === "object") {
-          if (saved.viewMode === "realtime" || saved.viewMode === "postmarket" || saved.viewMode === "national_team") {
+          if (saved.viewMode === "realtime" || saved.viewMode === "postmarket") {
             state.viewMode = saved.viewMode;
           }
           if (saved.market === "CN" || saved.market === "US") {
@@ -3788,7 +3898,7 @@
     }
 
     const qView = (params.get("view") || "").toLowerCase();
-    if (qView === "realtime" || qView === "postmarket" || qView === "national_team") {
+    if (qView === "realtime" || qView === "postmarket") {
       state.viewMode = qView;
     }
 
@@ -3796,10 +3906,6 @@
 
     if (state.viewMode === "realtime") {
       switchViewMode("realtime");
-      return true;
-    }
-    if (state.viewMode === "national_team") {
-      switchViewMode("national_team");
       return true;
     }
     persistViewState();
