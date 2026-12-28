@@ -6,7 +6,7 @@
 
 import { generateThsToken } from "./ths-token.js";
 
-const APP_VERSION = "1.6.0";
+const APP_VERSION = "1.6.1";
 const AD_FRAME_HOST = "ad.rooftopquant.com";
 const AD_FRAME_HTML = `<!doctype html>
 <html lang="zh-CN">
@@ -59,8 +59,6 @@ const CACHE_TTL_SECONDS = 30.0;
 const INTRADAY_CACHE_TTL_SECONDS = 60.0;
 const INTRADAY_CLOSED_MAX_TTL_SECONDS = 3600.0;
 const EDGE_MEM_CACHE = new Map();
-const IN_FLIGHT_REALTIME = new Map();
-const IN_FLIGHT_INTRADAY = new Map();
 const THS_TOKEN_TTL_MS = 45000;
 let THS_TOKEN_CACHE = { value: "", ts: 0 };
 const UTF8_DECODER = new TextDecoder("utf-8");
@@ -1260,26 +1258,9 @@ async function handleRealtime(market, force, env, ctx, origin) {
     }
   }
 
-  const existingFlight = IN_FLIGHT_REALTIME.get(m);
-  if (existingFlight) {
-    const sharedPayload = await existingFlight;
-    return jsonResponse({
-      ...sharedPayload,
-      session: evaluateMarketSessionStatus(m, sharedPayload.quote_time || ""),
-      from_cache: true,
-      cooldown_throttled: false,
-      cooldown_remaining: 0.0,
-    });
-  }
-
-  let resolveFlight;
-  let rejectFlight;
-  const flightPromise = new Promise((resolve, reject) => {
-    resolveFlight = resolve;
-    rejectFlight = reject;
-  });
-  IN_FLIGHT_REALTIME.set(m, flightPromise);
-
+  // Do not share in-flight Promises across requests in Workers isolates:
+  // if one request hits exceededResources, finally{} never runs and a dangling
+  // module-scope Promise permanently triggers Error 1101 for subsequent requests.
   try {
     const universe = await getCachedUniverse(env, nowSec);
 
@@ -1388,7 +1369,6 @@ async function handleRealtime(market, force, env, ctx, origin) {
         }
       }
     }
-    resolveFlight(payload);
     return new Response(payloadJson, {
       status: 200,
       headers: {
@@ -1397,10 +1377,16 @@ async function handleRealtime(market, force, env, ctx, origin) {
       },
     });
   } catch (err) {
-    rejectFlight(err);
+    if (cachedEntry?.payload) {
+      return jsonResponse({
+        ...cachedEntry.payload,
+        session: evaluateMarketSessionStatus(m, cachedEntry.payload.quote_time || ""),
+        from_cache: true,
+        cooldown_throttled: false,
+        cooldown_remaining: 0.0,
+      });
+    }
     throw err;
-  } finally {
-    IN_FLIGHT_REALTIME.delete(m);
   }
 }
 
@@ -1787,20 +1773,7 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
     }
   }
 
-  const existingIntraday = IN_FLIGHT_INTRADAY.get(memKey);
-  if (existingIntraday) {
-    const sharedPayload = await existingIntraday;
-    return jsonResponse({ ...sharedPayload, from_cache: true });
-  }
-
-  let resolveIntraday;
-  let rejectIntraday;
-  const intradayFlight = new Promise((resolve, reject) => {
-    resolveIntraday = resolve;
-    rejectIntraday = reject;
-  });
-  IN_FLIGHT_INTRADAY.set(memKey, intradayFlight);
-
+  // Avoid cross-request in-flight Promise sharing across Workers requests
   try {
     let rtPayload = EDGE_MEM_CACHE.get(`rt:${m}`)?.payload || null;
     if (!rtPayload && edgeCache && origin) {
@@ -1853,7 +1826,6 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
         series: [],
         from_cache: false,
       };
-      resolveIntraday(emptyPayload);
       return jsonResponse(emptyPayload);
     }
 
@@ -2038,7 +2010,6 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
         if (ctx?.waitUntil) ctx.waitUntil(putPromise);
       }
     }
-    resolveIntraday(payload);
     return new Response(payloadJson, {
       status: 200,
       headers: {
@@ -2047,10 +2018,10 @@ async function handleRealtimeIntraday(market, scope, each, force, env, ctx, orig
       },
     });
   } catch (err) {
-    rejectIntraday(err);
+    if (cachedEntry?.payload) {
+      return jsonResponse({ ...cachedEntry.payload, from_cache: true });
+    }
     throw err;
-  } finally {
-    IN_FLIGHT_INTRADAY.delete(memKey);
   }
 }
 
