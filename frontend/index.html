@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -94,7 +94,7 @@
   <!-- SEO_HEAD_END -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=1.7.0-2" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.7.0-3" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -291,13 +291,13 @@
 
       <!-- Chart Row 1 -->
       <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div class="card-panel p-4 lg:col-span-7 flex flex-col">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div>
+        <div class="card-panel p-4 lg:col-span-7 flex flex-col min-w-0">
+          <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
+            <div class="min-w-0 flex-1">
               <h3 class="text-sm font-bold text-white" id="chart-ts-title">沪深300点位 vs 汪汪队宽基净流向（近60交易日）</h3>
-              <p class="text-[11px] text-[#8b98aa] mt-0.5" id="chart-ts-sub">柱图纯看沪深300/上证50核心宽基（民间戏称“汪汪队”代理池）；青色虚线对比全板块流向</p>
+              <p class="text-[11px] text-[#8b98aa] mt-0.5 leading-snug" id="chart-ts-sub">柱图纯看沪深300/上证50核心宽基（民间戏称“汪汪队”代理池）；青色虚线对比全板块流向</p>
             </div>
-            <div class="seg-group" id="ts-flow-mode">
+            <div class="seg-group shrink-0" id="ts-flow-mode">
               <button class="seg-btn active" data-tsmode="core" data-i18n="ts_mode_core">汪汪队</button>
               <button class="seg-btn" data-tsmode="market_broad" data-i18n="ts_mode_broad">市场宽基</button>
               <button class="seg-btn" data-tsmode="sector" data-i18n="ts_mode_sector">各板块合计</button>
@@ -865,7 +865,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=1.7.0-2"></script>
-  <script src="/static/app.js?v=1.7.0-2"></script>
+  <script src="/static/i18n.js?v=1.7.0-3"></script>
+  <script src="/static/app.js?v=1.7.0-3"></script>
 </body>
 </html>

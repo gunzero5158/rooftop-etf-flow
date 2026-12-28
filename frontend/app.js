@@ -661,7 +661,6 @@
             itemStyle: { color: makeFlowLegendGradient() },
             data: barData,
             barMaxWidth: 14,
-            markArea: { silent: true, data: markAreaData },
           },
           {
             name: lineSeriesName,
@@ -671,6 +670,8 @@
             showSymbol: false,
             itemStyle: { color: "#2dd4bf" },
             lineStyle: { color: "#2dd4bf", width: 1.8, type: "dotted" },
+            // Attach markArea to a line series so ECharts aligns category bounds accurately (bar series shifts markArea left)
+            markArea: { silent: true, data: markAreaData },
           },
           {
             name: benchName,
